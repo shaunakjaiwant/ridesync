@@ -441,9 +441,13 @@
         var requestSequence = 0;
         var activeIndex = -1;
         var currentResults = [];
-        var popularCache = null;
+        var activeController = null;
 
         function closeDropdown() {
+            if (activeController) {
+                try { activeController.abort(); } catch (e) {}
+                activeController = null;
+            }
             suggestions.innerHTML = '';
             suggestions.classList.remove('is-visible');
             activeIndex = -1;
@@ -480,7 +484,7 @@
             }
         }
 
-        function renderResults(results, headingLabel) {
+        function renderResults(results) {
             currentResults = Array.isArray(results) ? results : [];
             activeIndex = -1;
 
@@ -490,18 +494,10 @@
                 return;
             }
 
-            var html = headingLabel
-                ? '<div class="loc-sugg-heading">' + escapeHtml(headingLabel) + '</div>'
-                : '';
-
-            html += currentResults.map(function (item, index) {
+            suggestions.innerHTML = currentResults.map(function (item, index) {
                 var title = item.short_name || item.display_name || '';
                 var subtitle = item.subtitle || item.display_name || '';
                 var showSub = subtitle && subtitle.toLowerCase() !== title.toLowerCase();
-                var hasCoords = suggestionHasCoordinates(item);
-                var badge = hasCoords
-                    ? '<span class="loc-sugg-badge">Pinned</span>'
-                    : '<span class="loc-sugg-badge is-search">Lookup</span>';
 
                 return '<button type="button" role="option" aria-selected="false" data-suggestion-index="' + index + '">'
                     + '<span class="loc-sugg-row">'
@@ -509,12 +505,10 @@
                     + '<span class="loc-sugg-title">' + escapeHtml(title) + '</span>'
                     + (showSub ? '<span class="loc-sugg-sub">' + escapeHtml(subtitle) + '</span>' : '')
                     + '</span>'
-                    + badge
                     + '</span>'
                     + '</button>';
             }).join('');
 
-            suggestions.innerHTML = html;
             suggestions.classList.add('is-visible');
 
             suggestions.querySelectorAll('[data-suggestion-index]').forEach(function (button) {
@@ -524,39 +518,6 @@
                 });
             });
         }
-
-        function loadPopular() {
-            if (popularCache) {
-                renderResults(popularCache, 'Popular campus & transit hubs');
-                return;
-            }
-            var requestId = ++requestSequence;
-            fetch('/ridesync/api/location_suggestions.php?popular=1', {
-                credentials: 'same-origin',
-                headers: { 'Accept': 'application/json' }
-            })
-                .then(function (response) {
-                    if (!response.ok) throw new Error('Popular API failed');
-                    return response.json();
-                })
-                .then(function (payload) {
-                    if (requestId !== requestSequence) return;
-                    if (input.value.trim() !== '') return;
-                    popularCache = payload && Array.isArray(payload.suggestions) ? payload.suggestions : [];
-                    if (popularCache.length) {
-                        renderResults(popularCache, 'Popular campus & transit hubs');
-                    }
-                })
-                .catch(function () {
-                    // Fail silently on popular hints
-                });
-        }
-
-        input.addEventListener('focus', function () {
-            if (input.value.trim() === '') {
-                loadPopular();
-            }
-        });
 
         input.addEventListener('keydown', function (event) {
             if (!suggestions.classList.contains('is-visible')) return;
@@ -585,13 +546,12 @@
             }
 
             clearTimeout(timer);
+            if (activeController) {
+                try { activeController.abort(); } catch (e) {}
+                activeController = null;
+            }
             requestSequence += 1;
             var query = input.value.trim();
-
-            if (query === '') {
-                loadPopular();
-                return;
-            }
 
             if (query.length < 2) {
                 closeDropdown();
@@ -600,17 +560,23 @@
 
             var requestId = requestSequence;
             timer = setTimeout(function () {
-                suggestions.innerHTML = '<button type="button" disabled>Searching locations...</button>';
+                suggestions.innerHTML = '<button type="button" disabled>Finding real-time locations...</button>';
                 suggestions.classList.add('is-visible');
 
-                fetchLocationSuggestions(query).then(function (results) {
+                activeController = typeof AbortController === 'function' ? new AbortController() : null;
+                var signal = activeController ? activeController.signal : undefined;
+
+                fetchLocationSuggestions(query, signal).then(function (results) {
                     if (requestId !== requestSequence) return;
-                    renderResults(results, '');
-                }).catch(function () {
+                    activeController = null;
+                    renderResults(results);
+                }).catch(function (err) {
+                    if (err && err.name === 'AbortError') return;
                     if (requestId !== requestSequence) return;
-                    suggestions.innerHTML = '<button type="button" disabled>Could not load suggestions</button>';
+                    activeController = null;
+                    suggestions.innerHTML = '<button type="button" disabled>Could not load live locations</button>';
                 });
-            }, 180);
+            }, 220);
         });
 
         document.addEventListener('click', function (event) {
@@ -750,16 +716,13 @@
             });
     }
 
-    function fetchLocationSuggestions(query) {
-        var normalized = /\b(india|karnataka|mangaluru|mangalore|dakshina kannada|udupi|bengaluru|bangalore)\b/i.test(query)
-            ? query
-            : query + ' Karnataka India';
-
+    function fetchLocationSuggestions(query, signal) {
         return fetch('/ridesync/api/location_suggestions.php?q=' + encodeURIComponent(query), {
             credentials: 'same-origin',
             headers: {
                 'Accept': 'application/json'
-            }
+            },
+            signal: signal
         })
             .then(function (response) {
                 if (!response.ok) throw new Error('Suggestion API failed');
@@ -771,11 +734,37 @@
                 }
                 throw new Error('Suggestion API returned invalid payload');
             })
-            .catch(function () {
-                return fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=in&q=' + encodeURIComponent(normalized))
+            .catch(function (err) {
+                if (err && err.name === 'AbortError') {
+                    throw err;
+                }
+                // Direct real-time Photon fallback if backend API is unreachable
+                return fetch('https://photon.komoot.io/api/?q=' + encodeURIComponent(query) + '&limit=8&lat=12.9141&lon=74.8560&lang=en', {
+                    signal: signal
+                })
                     .then(function (response) { return response.json(); })
-                    .then(function (items) {
-                        return Array.isArray(items) ? items : [];
+                    .then(function (data) {
+                        var features = data && Array.isArray(data.features) ? data.features : [];
+                        return features.map(function (feature) {
+                            var coords = feature.geometry && feature.geometry.coordinates;
+                            var props = feature.properties || {};
+                            if (!Array.isArray(coords) || coords.length < 2) return null;
+                            if (props.countrycode && String(props.countrycode).toLowerCase() !== 'in') return null;
+                            var name = props.name || props.street || props.city || '';
+                            var city = props.city || props.town || props.county || '';
+                            var parts = [name, props.street, props.district, city, props.state, props.country]
+                                .filter(function (p, i, arr) { return p && arr.indexOf(p) === i; });
+                            var shortName = [name, city].filter(function (p, i, arr) { return p && arr.indexOf(p) === i; }).join(', ');
+                            var displayName = parts.join(', ');
+                            return {
+                                display_name: displayName,
+                                short_name: shortName || displayName,
+                                subtitle: displayName,
+                                lat: String(coords[1]),
+                                lon: String(coords[0]),
+                                source: 'live_photon'
+                            };
+                        }).filter(Boolean);
                     });
             });
     }

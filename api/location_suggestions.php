@@ -9,18 +9,7 @@ ridesync_enforce_rate_limit('api:location_suggestions', 90, 60, ridesync_client_
     'message' => 'Too many location searches. Please try again shortly.',
 ]);
 
-$popular = (string) ($_GET['popular'] ?? '') === '1';
 $query = ridesync_location_normalize_query($_GET['q'] ?? '');
-
-if ($popular && $query === '') {
-    ridesync_json_response([
-        'ok' => true,
-        'query' => '',
-        'popular' => true,
-        'suggestions' => ridesync_location_popular_suggestions(8),
-    ]);
-    exit;
-}
 
 if (strlen($query) < 2) {
     ridesync_json_response([
@@ -34,6 +23,7 @@ if (strlen($query) < 2) {
 ridesync_json_response([
     'ok' => true,
     'query' => $query,
+    'realtime' => true,
     'suggestions' => ridesync_location_suggestions($query, 8),
 ]);
 ?>
