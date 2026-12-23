@@ -1758,8 +1758,64 @@ button:disabled {
     text-align: left;
 }
 
-.map-location-suggestions button:hover {
+.map-location-suggestions button:hover,
+.map-location-suggestions button.is-active {
     background: var(--primary-soft);
+}
+
+.map-location-suggestions .loc-sugg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.map-location-suggestions .loc-sugg-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.map-location-suggestions .loc-sugg-title {
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.map-location-suggestions .loc-sugg-sub {
+    font-size: 0.76rem;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.map-location-suggestions .loc-sugg-badge {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    background: #eff6ff;
+    color: #2563eb;
+}
+
+.map-location-suggestions .loc-sugg-badge.is-search {
+    background: #f1f5f9;
+    color: #64748b;
+}
+
+.map-location-suggestions .loc-sugg-heading {
+    padding: 6px 12px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: #f8fafc;
+    border-bottom: 1px solid var(--line-soft);
 }
 
 .map-location-suggestions button:disabled {

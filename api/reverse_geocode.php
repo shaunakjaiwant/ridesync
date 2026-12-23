@@ -15,10 +15,10 @@ $rawLng = $_GET['lng'] ?? filter_input(INPUT_GET, 'lng', FILTER_DEFAULT);
 $lat = ($rawLat !== null && is_numeric($rawLat)) ? (float) $rawLat : null;
 $lng = ($rawLng !== null && is_numeric($rawLng)) ? (float) $rawLng : null;
 
-if ($lat === null || $lng === null) {
+if ($lat === null || $lng === null || !is_finite($lat) || !is_finite($lng) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
     ridesync_json_response([
         'ok' => false,
-        'message' => 'Invalid or missing latitude and longitude coordinates.',
+        'message' => 'Invalid or out-of-range latitude and longitude coordinates.',
     ], 400);
     exit;
 }

@@ -553,7 +553,7 @@ function initUniversalLocationButtons() {
             ? e.target.closest('[data-use-current-location], [data-use-current-location-departure], [data-current-location-btn]')
             : null;
 
-        if (!btn) return;
+        if (!btn || btn.dataset.mapManagedLocation === 'true') return;
         e.preventDefault();
 
         var originInput = document.getElementById('origin') || document.querySelector('[name="origin"]') || document.querySelector('[name="pickup"]');
@@ -595,6 +595,7 @@ function initUniversalLocationButtons() {
                         : (lat.toFixed(5) + ', ' + lng.toFixed(5));
 
                     if (originInput) {
+                        originInput.dataset.suppressSuggestions = 'true';
                         originInput.value = resolvedName;
                         originInput.dispatchEvent(new Event('input', { bubbles: true }));
                         originInput.dispatchEvent(new Event('change', { bubbles: true }));
@@ -612,6 +613,7 @@ function initUniversalLocationButtons() {
                     restoreButton();
                     var fallbackCoord = lat.toFixed(5) + ', ' + lng.toFixed(5);
                     if (originInput) {
+                        originInput.dataset.suppressSuggestions = 'true';
                         originInput.value = fallbackCoord;
                         originInput.dispatchEvent(new Event('input', { bubbles: true }));
                         originInput.dispatchEvent(new Event('change', { bubbles: true }));

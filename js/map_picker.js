@@ -17,13 +17,16 @@
 
     function initRideMapPickers() {
         document.querySelectorAll('[data-map-picker]').forEach(function (picker) {
+            if (picker.dataset.mapPickerInitialized === 'true') return;
+            picker.dataset.mapPickerInitialized = 'true';
+
             var canvas = picker.querySelector('[data-map-canvas]');
             var originInput = document.getElementById('origin');
             var destinationInput = document.getElementById('destination');
 
             function bindTextOnlySuggestions() {
-                initLocationSuggestions('origin', originInput, null);
-                initLocationSuggestions('destination', destinationInput, null);
+                initLocationSuggestions('origin', originInput, null, null);
+                initLocationSuggestions('destination', destinationInput, null, null);
             }
 
             if (!canvas) {
@@ -79,43 +82,45 @@
             var container = picker.closest('form') || picker.closest('.form-container') || picker.parentElement || document;
             var currentButtons = container.querySelectorAll('[data-use-current-location], [data-use-current-location-departure]');
             currentButtons.forEach(function (currentButton) {
+                currentButton.dataset.mapManagedLocation = 'true';
                 currentButton.addEventListener('click', function (e) {
                     e.preventDefault();
                     if (!navigator.geolocation) {
-                        setStatus(picker, 'Your browser does not support location detection.');
-                        alert('Location access is not supported by your browser. Please type your location manually.');
+                        setStatus(picker, 'Your browser does not support location detection. Please type your location manually.');
                         return;
                     }
 
                     setStatus(picker, 'Detecting your current location...');
                     currentButton.disabled = true;
-                    var originalText = currentButton.textContent;
-                    currentButton.textContent = 'Locating...';
+                    var originalHtml = currentButton.innerHTML;
+                    currentButton.innerHTML = 'Locating...';
+
+                    function restoreCurrentButton() {
+                        currentButton.disabled = false;
+                        currentButton.innerHTML = originalHtml;
+                    }
 
                     function handleLocationSuccess(position) {
-                        currentButton.disabled = false;
-                        currentButton.textContent = originalText;
+                        restoreCurrentButton();
                         var latlng = L.latLng(position.coords.latitude, position.coords.longitude);
                         setPoint('origin', latlng, true);
                         map.setView(latlng, 15);
                         activeMode = 'destination';
                         setActiveMode(picker, activeMode);
-                        setStatus(picker, 'Departure set to your location! Click map to set destination.');
+                        setStatus(picker, 'Departure set to your location! Now choose destination.');
                     }
 
                     function handleLocationError(err) {
-                        currentButton.disabled = false;
-                        currentButton.textContent = originalText;
+                        restoreCurrentButton();
                         var errMsg = 'Unable to access your location.';
                         if (err && err.code === 1) {
-                            errMsg = 'Location permission was denied. Please allow location access in your browser settings or type your location.';
+                            errMsg = 'Location permission was denied. Allow access in browser settings or type your location.';
                         } else if (err && err.code === 2) {
-                            errMsg = 'Location unavailable. Please check that GPS/network location is enabled on your device.';
+                            errMsg = 'Location unavailable. Check that GPS/network location is enabled.';
                         } else if (err && err.code === 3) {
                             errMsg = 'Location request timed out. Please try again or type your location.';
                         }
                         setStatus(picker, errMsg);
-                        alert(errMsg);
                     }
 
                     // Multi-tier geolocation: Fast high-accuracy (4s) -> fallback to network/low-accuracy (8s)
@@ -194,6 +199,22 @@
                         updateHidden('destination', originPoint);
                         updateRoute();
                         setStatus(picker, 'Route swapped. You can drag either pin to adjust.');
+                    } else if (originPoint || destinationPoint) {
+                        var existingType = originPoint ? 'origin' : 'destination';
+                        var targetType = existingType === 'origin' ? 'destination' : 'origin';
+                        var movedPoint = originPoint || destinationPoint;
+
+                        map.removeLayer(markers[existingType]);
+                        delete markers[existingType];
+                        clearHiddenPoint(existingType);
+                        setPoint(targetType, movedPoint, false);
+                        if (routeLayer) map.removeLayer(routeLayer);
+                        routeLayer = null;
+                        if (routeDistanceInput) routeDistanceInput.value = '';
+                        if (routePolylineInput) routePolylineInput.value = '';
+                        if (routeDistanceLabel) routeDistanceLabel.textContent = 'Distance not set';
+                        if (routeFareLabel) routeFareLabel.textContent = 'Fare estimate appears here';
+                        setStatus(picker, 'Locations swapped. Set the other pin to calculate distance.');
                     } else {
                         var originLatValue = originLat.value;
                         var originLngValue = originLng.value;
@@ -203,10 +224,11 @@
                         destinationLng.value = originLngValue;
                         if (routeLayer) map.removeLayer(routeLayer);
                         routeLayer = null;
-                        routeDistanceInput.value = '';
+                        if (routeDistanceInput) routeDistanceInput.value = '';
                         if (routePolylineInput) routePolylineInput.value = '';
-                        routeDistanceLabel.textContent = 'Distance not set';
+                        if (routeDistanceLabel) routeDistanceLabel.textContent = 'Distance not set';
                         if (routeFareLabel) routeFareLabel.textContent = 'Fare estimate appears here';
+                        updatePinReadinessBadges();
                         setStatus(picker, 'Locations swapped. Set both pins to calculate distance.');
                     }
 
@@ -215,30 +237,64 @@
                 });
             }
 
+            function clearHiddenPoint(type) {
+                if (type === 'origin') {
+                    if (originLat) originLat.value = '';
+                    if (originLng) originLng.value = '';
+                } else {
+                    if (destinationLat) destinationLat.value = '';
+                    if (destinationLng) destinationLng.value = '';
+                }
+                if (routeLayer) {
+                    map.removeLayer(routeLayer);
+                    routeLayer = null;
+                }
+                if (routeDistanceInput) routeDistanceInput.value = '';
+                if (routePolylineInput) routePolylineInput.value = '';
+                if (routeDistanceLabel) routeDistanceLabel.textContent = 'Distance not set';
+                if (routeFareLabel) routeFareLabel.textContent = 'Fare estimate appears here';
+                updatePinReadinessBadges();
+            }
+
+            function handleManualInputEdit(type) {
+                if (markers[type]) {
+                    map.removeLayer(markers[type]);
+                    delete markers[type];
+                }
+                clearHiddenPoint(type);
+                setStatus(picker, 'Select a suggestion or click the map to pin this ' + (type === 'origin' ? 'departure.' : 'destination.'));
+            }
+
             initLocationSuggestions('origin', originInput, function (selected) {
                 if (!suggestionHasCoordinates(selected)) {
-                    setStatus(picker, 'Suggestion selected. Use Find departure or click the map to set the pin.');
+                    setStatus(picker, 'Resolving map pin for ' + (selected.short_name || selected.display_name) + '...');
+                    geocodeInput('origin', originInput, map, setPoint, picker);
                     return;
                 }
 
                 var latlng = L.latLng(parseFloat(selected.lat), parseFloat(selected.lon));
                 setPoint('origin', latlng, false);
-                map.setView(latlng, 15);
+                map.setView(latlng, 14);
                 activeMode = 'destination';
                 setActiveMode(picker, activeMode);
+            }, function () {
+                handleManualInputEdit('origin');
             });
 
             initLocationSuggestions('destination', destinationInput, function (selected) {
                 if (!suggestionHasCoordinates(selected)) {
-                    setStatus(picker, 'Suggestion selected. Use Find destination or click the map to set the pin.');
+                    setStatus(picker, 'Resolving map pin for ' + (selected.short_name || selected.display_name) + '...');
+                    geocodeInput('destination', destinationInput, map, setPoint, picker);
                     return;
                 }
 
                 var latlng = L.latLng(parseFloat(selected.lat), parseFloat(selected.lon));
                 setPoint('destination', latlng, false);
-                map.setView(latlng, 15);
+                map.setView(latlng, 14);
                 activeMode = 'origin';
                 setActiveMode(picker, activeMode);
+            }, function () {
+                handleManualInputEdit('destination');
             });
 
             restorePointFromHidden('origin', originLat.value, originLng.value);
@@ -326,6 +382,18 @@
 
                 var start = markers.origin.getLatLng();
                 var end = markers.destination.getLatLng();
+                if (haversineDistance(start, end) < 0.05) {
+                    if (routeLayer) {
+                        map.removeLayer(routeLayer);
+                        routeLayer = null;
+                    }
+                    if (routeDistanceInput) routeDistanceInput.value = '';
+                    if (routePolylineInput) routePolylineInput.value = '';
+                    if (routeDistanceLabel) routeDistanceLabel.textContent = 'Same location';
+                    if (routeFareLabel) routeFareLabel.textContent = 'Choose a different destination';
+                    setStatus(picker, 'Departure and destination cannot be the same spot.');
+                    return;
+                }
                 setStatus(picker, 'Calculating route distance...');
 
                 fetchRoute(start, end).then(function (route) {
@@ -352,10 +420,15 @@
         });
     }
 
-    function initLocationSuggestions(type, input, onSelect) {
+    function initLocationSuggestions(type, input, onSelect, onManualEdit) {
         if (!input || input.dataset.locationSuggestionsBound === 'true') return;
 
         input.dataset.locationSuggestionsBound = 'true';
+        var parentGroup = input.parentElement;
+        if (parentGroup && getComputedStyle(parentGroup).position === 'static') {
+            parentGroup.style.position = 'relative';
+        }
+
         var suggestions = document.createElement('div');
         suggestions.className = 'map-location-suggestions';
         input.insertAdjacentElement('afterend', suggestions);
@@ -366,13 +439,162 @@
 
         var timer = null;
         var requestSequence = 0;
+        var activeIndex = -1;
+        var currentResults = [];
+        var popularCache = null;
+
+        function closeDropdown() {
+            suggestions.innerHTML = '';
+            suggestions.classList.remove('is-visible');
+            activeIndex = -1;
+            currentResults = [];
+        }
+
+        function setActiveOption(index) {
+            var buttons = suggestions.querySelectorAll('button[data-suggestion-index]');
+            if (!buttons.length) {
+                activeIndex = -1;
+                return;
+            }
+            if (index < 0) index = buttons.length - 1;
+            if (index >= buttons.length) index = 0;
+            activeIndex = index;
+
+            buttons.forEach(function (btn, idx) {
+                var isActive = idx === activeIndex;
+                btn.classList.toggle('is-active', isActive);
+                btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+                if (isActive && typeof btn.scrollIntoView === 'function') {
+                    btn.scrollIntoView({ block: 'nearest' });
+                }
+            });
+        }
+
+        function selectItem(selected) {
+            if (!selected) return;
+            input.dataset.suppressSuggestions = 'true';
+            input.value = selected.short_name || selected.display_name;
+            closeDropdown();
+            if (typeof onSelect === 'function') {
+                onSelect(selected);
+            }
+        }
+
+        function renderResults(results, headingLabel) {
+            currentResults = Array.isArray(results) ? results : [];
+            activeIndex = -1;
+
+            if (!currentResults.length) {
+                suggestions.innerHTML = '<button type="button" disabled>No matching locations found</button>';
+                suggestions.classList.add('is-visible');
+                return;
+            }
+
+            var html = headingLabel
+                ? '<div class="loc-sugg-heading">' + escapeHtml(headingLabel) + '</div>'
+                : '';
+
+            html += currentResults.map(function (item, index) {
+                var title = item.short_name || item.display_name || '';
+                var subtitle = item.subtitle || item.display_name || '';
+                var showSub = subtitle && subtitle.toLowerCase() !== title.toLowerCase();
+                var hasCoords = suggestionHasCoordinates(item);
+                var badge = hasCoords
+                    ? '<span class="loc-sugg-badge">Pinned</span>'
+                    : '<span class="loc-sugg-badge is-search">Lookup</span>';
+
+                return '<button type="button" role="option" aria-selected="false" data-suggestion-index="' + index + '">'
+                    + '<span class="loc-sugg-row">'
+                    + '<span class="loc-sugg-text">'
+                    + '<span class="loc-sugg-title">' + escapeHtml(title) + '</span>'
+                    + (showSub ? '<span class="loc-sugg-sub">' + escapeHtml(subtitle) + '</span>' : '')
+                    + '</span>'
+                    + badge
+                    + '</span>'
+                    + '</button>';
+            }).join('');
+
+            suggestions.innerHTML = html;
+            suggestions.classList.add('is-visible');
+
+            suggestions.querySelectorAll('[data-suggestion-index]').forEach(function (button) {
+                button.addEventListener('mousedown', function (event) {
+                    event.preventDefault();
+                    selectItem(currentResults[parseInt(button.dataset.suggestionIndex, 10)]);
+                });
+            });
+        }
+
+        function loadPopular() {
+            if (popularCache) {
+                renderResults(popularCache, 'Popular campus & transit hubs');
+                return;
+            }
+            var requestId = ++requestSequence;
+            fetch('/ridesync/api/location_suggestions.php?popular=1', {
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' }
+            })
+                .then(function (response) {
+                    if (!response.ok) throw new Error('Popular API failed');
+                    return response.json();
+                })
+                .then(function (payload) {
+                    if (requestId !== requestSequence) return;
+                    if (input.value.trim() !== '') return;
+                    popularCache = payload && Array.isArray(payload.suggestions) ? payload.suggestions : [];
+                    if (popularCache.length) {
+                        renderResults(popularCache, 'Popular campus & transit hubs');
+                    }
+                })
+                .catch(function () {
+                    // Fail silently on popular hints
+                });
+        }
+
+        input.addEventListener('focus', function () {
+            if (input.value.trim() === '') {
+                loadPopular();
+            }
+        });
+
+        input.addEventListener('keydown', function (event) {
+            if (!suggestions.classList.contains('is-visible')) return;
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setActiveOption(activeIndex + 1);
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                setActiveOption(activeIndex - 1);
+            } else if (event.key === 'Enter' && activeIndex >= 0 && currentResults[activeIndex]) {
+                event.preventDefault();
+                selectItem(currentResults[activeIndex]);
+            } else if (event.key === 'Escape') {
+                closeDropdown();
+            }
+        });
+
         input.addEventListener('input', function () {
+            if (input.dataset.suppressSuggestions === 'true') {
+                delete input.dataset.suppressSuggestions;
+                return;
+            }
+
+            if (typeof onManualEdit === 'function') {
+                onManualEdit();
+            }
+
             clearTimeout(timer);
             requestSequence += 1;
             var query = input.value.trim();
-            if (query.length < 3) {
-                suggestions.innerHTML = '';
-                suggestions.classList.remove('is-visible');
+
+            if (query === '') {
+                loadPopular();
+                return;
+            }
+
+            if (query.length < 2) {
+                closeDropdown();
                 return;
             }
 
@@ -383,37 +605,17 @@
 
                 fetchLocationSuggestions(query).then(function (results) {
                     if (requestId !== requestSequence) return;
-
-                    if (!results.length) {
-                        suggestions.innerHTML = '<button type="button" disabled>No suggestions found</button>';
-                        return;
-                    }
-
-                    suggestions.innerHTML = results.map(function (item, index) {
-                        return '<button type="button" role="option" data-suggestion-index="' + index + '">' + escapeHtml(item.display_name) + '</button>';
-                    }).join('');
-
-                    suggestions.querySelectorAll('[data-suggestion-index]').forEach(function (button) {
-                        button.addEventListener('click', function () {
-                            var selected = results[parseInt(button.dataset.suggestionIndex, 10)];
-                            input.value = selected.display_name;
-                            suggestions.innerHTML = '';
-                            suggestions.classList.remove('is-visible');
-                            if (typeof onSelect === 'function') {
-                                onSelect(selected);
-                            }
-                        });
-                    });
+                    renderResults(results, '');
                 }).catch(function () {
                     if (requestId !== requestSequence) return;
                     suggestions.innerHTML = '<button type="button" disabled>Could not load suggestions</button>';
                 });
-            }, 250);
+            }, 180);
         });
 
         document.addEventListener('click', function (event) {
             if (event.target !== input && !suggestions.contains(event.target)) {
-                suggestions.classList.remove('is-visible');
+                closeDropdown();
             }
         });
     }
@@ -537,8 +739,11 @@
 
                 var latlng = L.latLng(parseFloat(selected.lat), parseFloat(selected.lon));
                 setPoint(type, latlng, false);
-                map.setView(latlng, 15);
-                if (input) input.value = selected.display_name;
+                map.setView(latlng, 14);
+                if (input) {
+                    input.dataset.suppressSuggestions = 'true';
+                    input.value = selected.short_name || selected.display_name;
+                }
             })
             .catch(function () {
                 setStatus(picker, 'Location search failed. You can click the map instead.');
@@ -546,7 +751,7 @@
     }
 
     function fetchLocationSuggestions(query) {
-        var normalized = /\b(india|karnataka|mangaluru|mangalore|dakshina kannada)\b/i.test(query)
+        var normalized = /\b(india|karnataka|mangaluru|mangalore|dakshina kannada|udupi|bengaluru|bangalore)\b/i.test(query)
             ? query
             : query + ' Karnataka India';
 
@@ -561,13 +766,17 @@
                 return response.json();
             })
             .then(function (payload) {
-                var suggestions = payload && Array.isArray(payload.suggestions) ? payload.suggestions : [];
-                if (suggestions.length) return suggestions;
-                throw new Error('Suggestion API returned no results');
+                if (payload && payload.ok && Array.isArray(payload.suggestions)) {
+                    return payload.suggestions;
+                }
+                throw new Error('Suggestion API returned invalid payload');
             })
             .catch(function () {
-                return fetch('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&countrycodes=in&q=' + encodeURIComponent(normalized))
-                    .then(function (response) { return response.json(); });
+                return fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=in&q=' + encodeURIComponent(normalized))
+                    .then(function (response) { return response.json(); })
+                    .then(function (items) {
+                        return Array.isArray(items) ? items : [];
+                    });
             });
     }
 
@@ -653,8 +862,8 @@
             .then(function (result) {
                 if (!input || !result) return;
                 if (result.ok && (result.short_name || result.address)) {
+                    input.dataset.suppressSuggestions = 'true';
                     input.value = result.short_name || result.address;
-                    input.dispatchEvent(new Event('input', { bubbles: true }));
                     input.dispatchEvent(new Event('change', { bubbles: true }));
                 }
             })
@@ -665,8 +874,8 @@
                     .then(function (result) {
                         if (!input || !result) return;
                         if (result.display_name) {
+                            input.dataset.suppressSuggestions = 'true';
                             input.value = result.display_name;
-                            input.dispatchEvent(new Event('input', { bubbles: true }));
                             input.dispatchEvent(new Event('change', { bubbles: true }));
                         }
                     })
