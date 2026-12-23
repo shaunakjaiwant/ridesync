@@ -12,11 +12,11 @@
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B%20WebSockets-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Python](https://img.shields.io/badge/FastAPI-Python%203.11%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Deployed on Render](https://img.shields.io/badge/Deployed%20on-Render-46E3B7?logo=render&logoColor=white)](https://ridesync-app-81i7.onrender.com/)
+[![Deployed on Render](https://img.shields.io/badge/Deployed%20on-Render-46E3B7?logo=render&logoColor=white)](https://ridesync-app-40wq.onrender.com/)
 
 **RideSync is a production-grade, full-stack campus transit and carpooling platform engineered to solve last-mile commute bottlenecks across university ecosystems.**
 
-[🌐 Live Production Demo](https://ridesync-app-81i7.onrender.com/) • [📄 Academic Report (PDF)](docs/RideSync_Report.pdf) • [📝 Academic Report (Docx)](docs/RideSync_Comprehensive_College_Project_Report.docx) • [📖 Full Report (Markdown)](docs/ACADEMIC_PROJECT_REPORT.md)
+[🌐 Live Production Demo](https://ridesync-app-40wq.onrender.com/) • [📄 Academic Report (PDF)](docs/RideSync_Report.pdf) • [📝 Academic Report (Docx)](docs/RideSync_Comprehensive_College_Project_Report.docx) • [📖 Full Report (Markdown)](docs/ACADEMIC_PROJECT_REPORT.md)
 
 </div>
 
@@ -135,10 +135,10 @@ The live production application is deployed on Render Cloud:
 
 | Portal | Public URL | Description |
 | :--- | :--- | :--- |
-| **Rider Portal / Landing** | [https://ridesync-app-81i7.onrender.com/](https://ridesync-app-81i7.onrender.com/) | Carpool discovery, trip posting, and live GPS tracking |
-| **Driver Portal** | [https://ridesync-app-81i7.onrender.com/ridesync/pages/driver_login.php](https://ridesync-app-81i7.onrender.com/ridesync/pages/driver_login.php) | Driver onboarding, KYC review, and dispatch request claim |
-| **Admin Operations** | [https://ridesync-app-81i7.onrender.com/ridesync/pages/admin_login.php](https://ridesync-app-81i7.onrender.com/ridesync/pages/admin_login.php) | Operational dashboard, verification queue, and Repair Kit |
-| **Service Health Probe** | [https://ridesync-app-81i7.onrender.com/ridesync/health.php](https://ridesync-app-81i7.onrender.com/ridesync/health.php) | JSON service liveness and database connectivity probe |
+| **Rider Portal / Landing** | [https://ridesync-app-40wq.onrender.com/](https://ridesync-app-40wq.onrender.com/) | Carpool discovery, trip posting, and live GPS tracking |
+| **Driver Portal** | [https://ridesync-app-40wq.onrender.com/ridesync/pages/driver_login.php](https://ridesync-app-40wq.onrender.com/ridesync/pages/driver_login.php) | Driver onboarding, KYC review, and dispatch request claim |
+| **Admin Operations** | [https://ridesync-app-40wq.onrender.com/ridesync/pages/admin_login.php](https://ridesync-app-40wq.onrender.com/ridesync/pages/admin_login.php) | Operational dashboard, verification queue, and Repair Kit |
+| **Service Health Probe** | [https://ridesync-app-40wq.onrender.com/ridesync/health.php](https://ridesync-app-40wq.onrender.com/ridesync/health.php) | JSON service liveness and database connectivity probe |
 
 ---
 

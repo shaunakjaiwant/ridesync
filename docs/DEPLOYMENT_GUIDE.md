@@ -70,9 +70,9 @@ Once deployed, Render will provide your public URL (e.g. `https://ridesync-app.o
 ## Step 3: Verify All 3 Panels & Initial Setup
 
 1. Open your live Render domain:
-   - **Rider Workspace / Landing**: `https://ridesync-app-81i7.onrender.com/`
-   - **Driver Workspace**: `https://ridesync-app-81i7.onrender.com/ridesync/pages/driver_login.php`
-   - **First-Time Admin Setup**: `https://ridesync-app-81i7.onrender.com/ridesync/pages/admin_login.php`
+   - **Rider Workspace / Landing**: `https://ridesync-app-40wq.onrender.com/`
+   - **Driver Workspace**: `https://ridesync-app-40wq.onrender.com/ridesync/pages/driver_login.php`
+   - **First-Time Admin Setup**: `https://ridesync-app-40wq.onrender.com/ridesync/pages/admin_login.php`
 2. Complete the initial Admin creation screen to set up your primary Admin credentials.
 3. Test Rider sign-up, post ride, driver verification upload, and admin approvals.
 

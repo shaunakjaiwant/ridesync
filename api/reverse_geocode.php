@@ -84,7 +84,7 @@ $url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=' . urlencod
 $context = stream_context_create([
     'http' => [
         'method' => 'GET',
-        'header' => "User-Agent: RideSync-Campus-Transit/1.0 (academic; +https://ridesync-app-81i7.onrender.com)\r\n" .
+        'header' => "User-Agent: RideSync-Campus-Transit/1.0 (academic; +https://ridesync-app-40wq.onrender.com)\r\n" .
                     "Accept: application/json\r\n",
         'timeout' => 3.5,
     ],
