@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../../includes/http_helper.php';
 require_once __DIR__ . '/../../includes/notification_helper.php';
+require_once __DIR__ . '/../../includes/view_helper.php';
 
 ridesync_require_method('GET');
 

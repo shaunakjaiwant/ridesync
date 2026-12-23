@@ -1,4 +1,4 @@
-/* RideSync responsive application layer. Base tokens and components are loaded
+﻿/* RideSync responsive application layer. Base tokens and components are loaded
    through theme.css before this file in each shared header. */
 
 /* Responsive application layer: desktop keeps the command-center layout, while
@@ -12549,3 +12549,24 @@ body.admin-app .admin-table-wrap::-webkit-scrollbar-thumb:hover {
     transform: scale(0.96);
 }
 
+/* ==========================================================================
+   DARK THEME & RESPONSIVE TOGGLE OVERRIDES (BEATS LEGACY !important RULES)
+   ========================================================================== */
+
+@media (max-width: 767px) {
+    .rider-app .nav-right .theme-toggle-btn,
+    .driver-app:not(.admin-app) .driver-nav-actions .theme-toggle-btn,
+    .public-navbar .public-nav-actions .theme-toggle-btn,
+    body.admin-app .admin-topbar-right .theme-toggle-btn {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 38px !important;
+        height: 38px !important;
+        min-width: 38px !important;
+        min-height: 38px !important;
+        padding: 0 !important;
+        border-radius: 12px !important;
+        flex: 0 0 38px !important;
+    }
+}

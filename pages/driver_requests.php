@@ -7,8 +7,14 @@ ridesync_require_driver_login();
 $driverId = (int) $_SESSION['driver_id'];
 $state = ridesync_fetch_driver_state($conn, $driverId);
 $isVerifiedDriver = ridesync_driver_is_verified($state);
+$activeTrip = ridesync_fetch_driver_active_trip($conn, $driverId);
 $communityRideTotal = ridesync_count_driver_community_rides($conn, $driverId);
 $communityRides = ridesync_fetch_driver_community_rides($conn, $driverId, 30);
+usort($communityRides, static function (array $a, array $b) use ($driverId): int {
+    $aAssigned = (int) ($a['assigned_driver_id'] ?? 0) === $driverId ? 0 : 1;
+    $bAssigned = (int) ($b['assigned_driver_id'] ?? 0) === $driverId ? 0 : 1;
+    return $aAssigned <=> $bAssigned;
+});
 
 $stmt = mysqli_prepare($conn,
     "SELECT rr.*, u.name AS rider_name, u.college AS rider_college
@@ -35,14 +41,31 @@ while ($request = mysqli_fetch_assoc($requestRows)) {
 $directRequestCount = count($requests);
 $activeRequestCount = count($activeRequests);
 
+$recentDirectHistory = [];
+$histStmt = mysqli_prepare($conn,
+    "SELECT rr.pickup, rr.drop_location, rr.estimated_fare, rr.request_status, rr.requested_at, rr.responded_at,
+            u.name AS rider_name
+     FROM driver_ride_requests rr
+     LEFT JOIN users u ON u.id = rr.rider_user_id
+     WHERE rr.driver_id = ? AND rr.request_status IN ('completed', 'cancelled', 'rejected')
+     ORDER BY COALESCE(rr.responded_at, rr.requested_at) DESC
+     LIMIT 6"
+);
+if ($histStmt) {
+    mysqli_stmt_bind_param($histStmt, "i", $driverId);
+    mysqli_stmt_execute($histStmt);
+    $histRes = mysqli_stmt_get_result($histStmt);
+    while ($hRow = mysqli_fetch_assoc($histRes)) {
+        $recentDirectHistory[] = $hRow;
+    }
+}
+
 require_once __DIR__ . '/../includes/driver_header.php';
 ?>
 
 <div class="driver-page-header">
     <div>
-        <span class="driver-kicker">Driver Workbench</span>
-        <h1>Requests & posted rides</h1>
-        <p>Direct rider requests and user-posted community rides appear together here.</p>
+        <h1>Requests &amp; Posted Rides</h1>
     </div>
     <span class="driver-status-pill driver-status-<?php echo htmlspecialchars($state['availability']); ?>">
         <?php echo $state['availability'] === 'online' ? 'Online' : 'Offline'; ?>
@@ -51,6 +74,10 @@ require_once __DIR__ . '/../includes/driver_header.php';
 
 <?php ridesync_flash('driver_success', 'alert-success'); ?>
 <?php ridesync_flash('driver_error', 'alert-error'); ?>
+
+<?php if ($activeTrip !== null): ?>
+    <?php echo ridesync_render_driver_active_trip_card($activeTrip, $_SESSION['csrf_token'], '/ridesync/pages/driver_requests.php'); ?>
+<?php endif; ?>
 
 <div data-tab-wrapper>
 <nav class="segmented-tab-nav" data-tabs aria-label="Driver request categories">
@@ -66,9 +93,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
 <section class="driver-panel">
     <div class="driver-panel-header">
         <div>
-            <span class="driver-kicker">Direct Requests</span>
             <h2><?php echo (int) $directRequestCount; ?> incoming request<?php echo $directRequestCount === 1 ? '' : 's'; ?></h2>
-            <p>These are riders who selected you directly from the smart driver fallback.</p>
         </div>
     </div>
 
@@ -103,6 +128,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
                             <input type="hidden" name="decision" value="rejected">
                             <button type="submit" class="btn btn-danger">Reject</button>
                         </form>
+                        <a href="<?php echo htmlspecialchars(ridesync_driver_maps_url($request['pickup'], $request['drop_location']), ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Route</a>
                     </div>
                 </article>
             <?php endforeach; ?>
@@ -113,9 +139,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
 <section class="driver-panel">
     <div class="driver-panel-header">
         <div>
-            <span class="driver-kicker">Active Direct Trips</span>
             <h2><?php echo (int) $activeRequestCount; ?> accepted trip<?php echo $activeRequestCount === 1 ? '' : 's'; ?></h2>
-            <p>Complete accepted direct requests here so earnings and ride history stay accurate.</p>
         </div>
     </div>
 
@@ -142,8 +166,43 @@ require_once __DIR__ . '/../includes/driver_header.php';
                             <input type="hidden" name="request_id" value="<?php echo (int) $request['id']; ?>">
                             <button type="submit" class="btn btn-primary">Complete Trip</button>
                         </form>
+                        <form action="/ridesync/actions/driver_account_action.php" method="POST" data-confirm-message="Are you sure you want to cancel this accepted trip?">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+                            <input type="hidden" name="action_type" value="cancel_direct_request">
+                            <input type="hidden" name="request_id" value="<?php echo (int) $request['id']; ?>">
+                            <button type="submit" class="btn btn-secondary">Cancel Trip</button>
+                        </form>
                     </div>
                 </article>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</section>
+
+<section class="driver-panel">
+    <div class="driver-panel-header">
+        <div>
+            <h2>Past Direct Requests</h2>
+        </div>
+    </div>
+    <?php if (count($recentDirectHistory) === 0): ?>
+        <p class="driver-empty">No past direct requests recorded yet.</p>
+    <?php else: ?>
+        <div class="driver-list">
+            <?php foreach ($recentDirectHistory as $hItem): ?>
+                <div class="driver-list-item">
+                    <div>
+                        <strong><?php echo ridesync_render_short_address($hItem['pickup'], 26); ?> <span class="route-arrow">&rarr;</span> <?php echo ridesync_render_short_address($hItem['drop_location'], 26); ?></strong>
+                        <span>
+                            <?php echo htmlspecialchars($hItem['rider_name'] ?? 'Rider'); ?>
+                            &middot; <?php echo date('M j, g:i A', strtotime($hItem['responded_at'] ?? $hItem['requested_at'])); ?>
+                        </span>
+                    </div>
+                    <div style="text-align: right;">
+                        <strong><?php echo formatCost($hItem['estimated_fare']); ?></strong>
+                        <div><span class="driver-source-pill"><?php echo ucfirst(htmlspecialchars($hItem['request_status'])); ?></span></div>
+                    </div>
+                </div>
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
@@ -211,7 +270,43 @@ require_once __DIR__ . '/../includes/driver_header.php';
                         </span>
 
                         <?php if ($isAssignedToDriver): ?>
-                            <button type="button" class="btn btn-secondary" disabled>Already Assigned</button>
+                            <?php $liveStatus = (string) ($ride['live_status'] ?? 'driver_assigned'); ?>
+                            <div class="driver-request-actions">
+                                <?php if ($liveStatus === 'driver_assigned'): ?>
+                                    <form action="/ridesync/actions/driver_account_action.php" method="POST">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+                                        <input type="hidden" name="action_type" value="update_community_ride_status">
+                                        <input type="hidden" name="ride_id" value="<?php echo (int) $ride['id']; ?>">
+                                        <input type="hidden" name="next_status" value="arriving">
+                                        <input type="hidden" name="return_to" value="/ridesync/pages/driver_requests.php#community-rides">
+                                        <button type="submit" class="btn btn-secondary">Mark Arriving</button>
+                                    </form>
+                                <?php endif; ?>
+                                <?php if (in_array($liveStatus, ['driver_assigned', 'arriving'], true)): ?>
+                                    <form action="/ridesync/actions/driver_account_action.php" method="POST">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+                                        <input type="hidden" name="action_type" value="update_community_ride_status">
+                                        <input type="hidden" name="ride_id" value="<?php echo (int) $ride['id']; ?>">
+                                        <input type="hidden" name="next_status" value="active">
+                                        <input type="hidden" name="return_to" value="/ridesync/pages/driver_requests.php#community-rides">
+                                        <button type="submit" class="btn btn-primary">Start Trip</button>
+                                    </form>
+                                <?php endif; ?>
+                                <form action="/ridesync/actions/driver_account_action.php" method="POST" data-confirm-message="Mark this community ride completed?">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+                                    <input type="hidden" name="action_type" value="complete_community_ride">
+                                    <input type="hidden" name="ride_id" value="<?php echo (int) $ride['id']; ?>">
+                                    <input type="hidden" name="return_to" value="/ridesync/pages/driver_requests.php#community-rides">
+                                    <button type="submit" class="btn btn-primary">Complete Trip</button>
+                                </form>
+                                <form action="/ridesync/actions/driver_account_action.php" method="POST" data-confirm-message="Are you sure you want to cancel this assigned ride?">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+                                    <input type="hidden" name="action_type" value="cancel_community_ride">
+                                    <input type="hidden" name="ride_id" value="<?php echo (int) $ride['id']; ?>">
+                                    <input type="hidden" name="return_to" value="/ridesync/pages/driver_requests.php#community-rides">
+                                    <button type="submit" class="btn btn-secondary">Cancel Ride</button>
+                                </form>
+                            </div>
                         <?php elseif (!$isVerifiedDriver): ?>
                             <button type="button" class="btn btn-secondary" disabled>Verification Needed</button>
                         <?php elseif ($state['availability'] !== 'online'): ?>
@@ -227,6 +322,35 @@ require_once __DIR__ . '/../includes/driver_header.php';
                         <?php endif; ?>
                     </div>
                 </article>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</section>
+
+<section class="driver-panel">
+    <div class="driver-panel-header">
+        <div>
+            <h2>Past Direct Requests</h2>
+        </div>
+    </div>
+    <?php if (count($recentDirectHistory) === 0): ?>
+        <p class="driver-empty">No past direct requests recorded yet.</p>
+    <?php else: ?>
+        <div class="driver-list">
+            <?php foreach ($recentDirectHistory as $hItem): ?>
+                <div class="driver-list-item">
+                    <div>
+                        <strong><?php echo ridesync_render_short_address($hItem['pickup'], 26); ?> <span class="route-arrow">&rarr;</span> <?php echo ridesync_render_short_address($hItem['drop_location'], 26); ?></strong>
+                        <span>
+                            <?php echo htmlspecialchars($hItem['rider_name'] ?? 'Rider'); ?>
+                            &middot; <?php echo date('M j, g:i A', strtotime($hItem['responded_at'] ?? $hItem['requested_at'])); ?>
+                        </span>
+                    </div>
+                    <div style="text-align: right;">
+                        <strong><?php echo formatCost($hItem['estimated_fare']); ?></strong>
+                        <div><span class="driver-source-pill"><?php echo ucfirst(htmlspecialchars($hItem['request_status'])); ?></span></div>
+                    </div>
+                </div>
             <?php endforeach; ?>
         </div>
     <?php endif; ?>

@@ -11,11 +11,11 @@ def main():
     ctx.verify_mode = ssl.CERT_REQUIRED
 
     import os
-    host = os.environ.get("RIDESYNC_DB_HOST", "ridesync-db-ridesync-db.k.aivencloud.com")
-    port = int(os.environ.get("RIDESYNC_DB_PORT", 26498))
-    user = os.environ.get("RIDESYNC_DB_USER", "avnadmin")
+    host = os.environ.get("RIDESYNC_DB_HOST", "")
+    port = int(os.environ.get("RIDESYNC_DB_PORT", 4000))
+    user = os.environ.get("RIDESYNC_DB_USER", "")
     password = os.environ.get("RIDESYNC_DB_PASSWORD", "")
-    database = os.environ.get("RIDESYNC_DB_NAME", "defaultdb")
+    database = os.environ.get("RIDESYNC_DB_NAME", "ridesync_db")
 
     conn = pymysql.connect(
         host=host,
@@ -30,7 +30,7 @@ def main():
 
     pass_hash = "$2y$10$P.nWg3WlFhS9W0Kwa/tgEugi97khxnYSfcyNFXE598fhaEJvAzpVS"
 
-    print("Seeding demo accounts into Aiven MySQL...")
+    print("Seeding demo accounts into Cloud MySQL...")
 
     # 1. Rider Account
     cursor.execute("""

@@ -41,7 +41,6 @@ document.addEventListener('DOMContentLoaded', function () {
     initSmartSearchSuggestions();
     initNotificationPolling();
     initTabs();
-    initThemeToggle();
 
     // --- Registration Form ---
     var regForm = document.querySelector('form[action*="register_action"]');
@@ -1854,6 +1853,9 @@ function showFormErrors(form, errors) {
 
 function initNotificationPolling() {
     var alertsLinks = document.querySelectorAll('a[href*="notifications.php"]');
+    if (!alertsLinks || alertsLinks.length === 0) {
+        return;
+    }
     var lastNotificationId = 0;
 
     function showNotificationToast(title, message) {
@@ -1873,12 +1875,18 @@ function initNotificationPolling() {
             + '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
             + '</div>'
             + '<div style="flex:1;">'
-            + '<div style="font-weight:700;font-size:0.95rem;color:#f8fafc;margin-bottom:2px;">' + (title || 'RideSync Alert') + '</div>'
-            + '<div style="font-size:0.85rem;color:#94a3b8;line-height:1.4;">' + (message || '') + '</div>'
+            + '<div class="ridesync-toast-title" style="font-weight:700;font-size:0.95rem;color:#f8fafc;margin-bottom:2px;"></div>'
+            + '<div class="ridesync-toast-msg" style="font-size:0.85rem;color:#94a3b8;line-height:1.4;"></div>'
             + '</div>'
-            + '<button type="button" style="background:none;border:none;color:#64748b;cursor:pointer;padding:4px;line-height:0;" onclick="this.parentElement.remove()">'
+            + '<button type="button" class="ridesync-toast-close" style="background:none;border:none;color:#64748b;cursor:pointer;padding:4px;line-height:0;" aria-label="Dismiss notification">'
             + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
             + '</button>';
+
+        toast.querySelector('.ridesync-toast-title').textContent = title || 'RideSync Alert';
+        toast.querySelector('.ridesync-toast-msg').textContent = message || '';
+        toast.querySelector('.ridesync-toast-close').addEventListener('click', function () {
+            toast.remove();
+        });
 
         existingToast.appendChild(toast);
 
@@ -1976,7 +1984,7 @@ function initTabs() {
 
             try {
                 window.dispatchEvent(new CustomEvent('ridesync:tabchange', { detail: { targetId: targetId } }));
-            } catch (e) {}
+            } catch (e) { }
         }
 
         buttons.forEach(function (button) {
@@ -2009,91 +2017,4 @@ window.initDriverLiveStatus = initDriverLiveStatus;
 window.initEmailValidation = initEmailValidation;
 window.initConfirmActions = initConfirmActions;
 window.initTripShare = initTripShare;
-
-// ---------- THEME TOGGLE & MODE SWITCHER ----------
-function initThemeToggle() {
-    function getStoredTheme() {
-        try {
-            var stored = localStorage.getItem('ridesync_theme');
-            if (stored === 'dark' || stored === 'light') {
-                return stored;
-            }
-        } catch (e) { }
-        return document.documentElement.getAttribute('data-theme') || 'light';
-    }
-
-    function applyTheme(theme) {
-        if (theme !== 'dark' && theme !== 'light') {
-            theme = 'light';
-        }
-
-        document.documentElement.setAttribute('data-theme', theme);
-
-        try {
-            localStorage.setItem('ridesync_theme', theme);
-        } catch (e) { }
-
-        document.cookie = 'ridesync_theme=' + theme + '; path=/; max-age=31536000; SameSite=Lax';
-
-        var metaTheme = document.querySelector('meta[name="theme-color"]');
-        if (metaTheme) {
-            metaTheme.setAttribute('content', theme === 'dark' ? '#0b0f19' : '#ffffff');
-        }
-
-        // Update all segmented switch buttons
-        document.querySelectorAll('.theme-mode-btn').forEach(function (btn) {
-            var btnTheme = btn.getAttribute('data-theme-set');
-            var isActive = btnTheme === theme;
-            btn.classList.toggle('is-active', isActive);
-            btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-        });
-
-        // Update any single toggle buttons
-        document.querySelectorAll('.theme-toggle-btn').forEach(function (toggle) {
-            toggle.setAttribute('data-current-theme', theme);
-            toggle.setAttribute('aria-label', theme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode');
-            toggle.setAttribute('title', theme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode');
-        });
-
-        try {
-            window.dispatchEvent(new CustomEvent('ridesync:themechange', { detail: { theme: theme } }));
-        } catch (e) { }
-    }
-
-    // Attach click listeners to segmented mode buttons (Light & Dark)
-    document.querySelectorAll('.theme-mode-btn').forEach(function (btn) {
-        btn.addEventListener('click', function (e) {
-            e.preventDefault();
-            var targetTheme = btn.getAttribute('data-theme-set');
-            if (targetTheme) {
-                applyTheme(targetTheme);
-            }
-        });
-    });
-
-    // Attach click listeners to single theme toggle buttons
-    document.querySelectorAll('.theme-toggle-btn').forEach(function (toggle) {
-        toggle.addEventListener('click', function (e) {
-            e.preventDefault();
-            var current = document.documentElement.getAttribute('data-theme') || 'light';
-            var nextTheme = current === 'dark' ? 'light' : 'dark';
-            applyTheme(nextTheme);
-        });
-    });
-
-    // Listen for storage changes across tabs
-    window.addEventListener('storage', function (e) {
-        if (e.key === 'ridesync_theme' && (e.newValue === 'light' || e.newValue === 'dark')) {
-            applyTheme(e.newValue);
-        }
-    });
-
-    // Initial sync
-    var currentTheme = getStoredTheme();
-    applyTheme(currentTheme);
-}
-
-if (document.readyState !== 'loading') {
-    initThemeToggle();
-}
 

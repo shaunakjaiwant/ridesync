@@ -4,7 +4,7 @@
  * 
  * Allows switching local RideSync between:
  * 1. 'local'  -> Local XAMPP MySQL (localhost:3306 / ridesync_db)
- * 2. 'cloud'  -> Deployed Aiven MySQL (ridesync-db-ridesync-db.k.aivencloud.com:26498 / defaultdb)
+ * 2. 'cloud'  -> Deployed Cloud MySQL (uses --host / --port / --db / --user or env)
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -22,7 +22,7 @@ $mode = strtolower($argv[1] ?? '');
 if (!in_array($mode, ['local', 'cloud', 'status'], true)) {
     echo "Usage:\n";
     echo "  php tools/switch_db_target.php local                  # Connect to local XAMPP MySQL\n";
-    echo "  php tools/switch_db_target.php cloud [password]       # Connect to deployed Aiven MySQL\n";
+    echo "  php tools/switch_db_target.php cloud <host> <port> <db> <user> <password>  # Connect to cloud MySQL\n";
     echo "  php tools/switch_db_target.php status                 # Display current target\n";
     exit(1);
 }
@@ -53,7 +53,8 @@ if ($mode === 'status') {
     echo "========================================================\n";
     echo "   RideSync Database Target Status                      \n";
     echo "========================================================\n";
-    echo "Target Mode : " . (str_contains($host, 'aivencloud') ? "CLOUD (Live Deployed DB)" : "LOCAL (XAMPP MySQL)") . "\n";
+    $isLocal = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+    echo "Target Mode : " . ($isLocal ? "LOCAL (XAMPP MySQL)" : "CLOUD (Live Deployed DB)") . "\n";
     echo "Host        : {$host}:{$port}\n";
     echo "Database    : {$db}\n";
     echo "Username    : {$user}\n";
@@ -74,25 +75,25 @@ if ($mode === 'local') {
 }
 
 if ($mode === 'cloud') {
-    $pass = $argv[2] ?? '';
-    if (empty($pass)) {
-        echo "Enter Aiven Cloud MySQL password for 'avnadmin': ";
-        $pass = trim(fgets(STDIN));
-    }
+    $host = $argv[2] ?? '';
+    $port = $argv[3] ?? '4000';
+    $db   = $argv[4] ?? 'ridesync_db';
+    $user = $argv[5] ?? '';
+    $pass = $argv[6] ?? '';
 
-    if (empty($pass)) {
-        fwrite(STDERR, "[ERROR] Password is required to switch to cloud database.\n");
+    if ($host === '' || $user === '' || $pass === '') {
+        fwrite(STDERR, "[ERROR] Usage: php tools/switch_db_target.php cloud <host> <port> <db> <user> <password>\n");
         exit(1);
     }
 
-    set_env_val($content, 'RIDESYNC_DB_HOST', 'ridesync-db-ridesync-db.k.aivencloud.com');
-    set_env_val($content, 'RIDESYNC_DB_PORT', '26498');
-    set_env_val($content, 'RIDESYNC_DB_NAME', 'defaultdb');
-    set_env_val($content, 'RIDESYNC_DB_USER', 'avnadmin');
+    set_env_val($content, 'RIDESYNC_DB_HOST', $host);
+    set_env_val($content, 'RIDESYNC_DB_PORT', $port);
+    set_env_val($content, 'RIDESYNC_DB_NAME', $db);
+    set_env_val($content, 'RIDESYNC_DB_USER', $user);
     set_env_val($content, 'RIDESYNC_DB_PASSWORD', $pass);
     file_put_contents($envFile, $content);
 
-    echo "[OK] Switched RideSync to CLOUD database (ridesync-db-ridesync-db.k.aivencloud.com:26498 / defaultdb).\n";
+    echo "[OK] Switched RideSync to CLOUD database ({$host}:{$port} / {$db}).\n";
     echo "Local RideSync will now read and write directly to the live deployed database!\n";
     exit(0);
 }

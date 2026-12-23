@@ -144,12 +144,12 @@ if (file_exists($mysqldumpBin)) {
     }
 }
 
-// 4. Generate Cloud-Compatible SQL Dump for Aiven / Render (defaultdb)
-echo "[4/5] Generating cloud-ready SQL dump (for Aiven MySQL / Render)...\n";
+// 4. Generate Cloud-Compatible SQL Dump
+echo "[4/5] Generating cloud-ready SQL dump...\n";
 $cloudSqlPath = "{$outputDir}/ridesync_cloud_import.sql";
 
 $cloudSql = "-- RideSync Cloud Import Dump\n";
-$cloudSql .= "-- Target: Aiven MySQL (defaultdb) or Render Managed MySQL\n";
+$cloudSql .= "-- Target: Cloud Managed MySQL (TiDB Cloud / Render / MariaDB)\n";
 $cloudSql .= "-- Generated: {$isoDate}\n\n";
 $cloudSql .= "SET FOREIGN_KEY_CHECKS = 0;\n";
 $cloudSql .= "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n";

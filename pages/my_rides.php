@@ -265,25 +265,31 @@ require_once __DIR__ . '/../includes/header.php';
         ?>
         <div class="ride-manage-card <?php echo $ride['status'] !== 'open' ? 'ride-closed' : ''; ?>">
             <div class="ride-manage-header">
-                <div>
-                    <h2>
-                        <a href="/ridesync/pages/ride_detail.php?id=<?php echo (int) $ride['id']; ?>" style="color: inherit; text-decoration: none;" title="Open live trip tracking & details">
-                            <?php echo ridesync_render_short_address($ride['origin'], 32); ?> <span class="route-arrow">&rarr;</span> <?php echo ridesync_render_short_address($ride['destination'], 32); ?>
+                <div class="ride-manage-summary">
+                    <h2 class="ride-manage-title">
+                        <a href="/ridesync/pages/ride_detail.php?id=<?php echo (int) $ride['id']; ?>" title="Open live trip tracking & details">
+                            <?php echo ridesync_render_short_address($ride['origin'], 32); ?>
+                            <span class="route-arrow" aria-hidden="true">&rarr;</span>
+                            <?php echo ridesync_render_short_address($ride['destination'], 32); ?>
                         </a>
                     </h2>
-                    <p class="ride-meta">
-                        Date <?php echo date('M j, Y', strtotime($ride['travel_date'])); ?>
-                        &nbsp;&middot;&nbsp;
-                        Time <?php echo date('g:i A', strtotime($ride['travel_time'])); ?>
-                        &nbsp;&middot;&nbsp;
-                        <?php echo (int) $ride['seats_available']; ?> seat(s) left
-                        &nbsp;&middot;&nbsp;
-                        <span class="status-badge status-<?php echo $ride['status']; ?>">
+                    <div class="ride-meta-pills" aria-label="Ride schedule and status">
+                        <span class="ride-meta-pill">
+                            <strong><?php echo date('M j, Y', strtotime($ride['travel_date'])); ?></strong>
+                        </span>
+                        <span class="ride-meta-pill">
+                            <?php echo date('g:i A', strtotime($ride['travel_time'])); ?>
+                        </span>
+                        <span class="ride-meta-pill">
+                            <?php echo (int) $ride['seats_available']; ?> seat<?php echo (int) $ride['seats_available'] === 1 ? '' : 's'; ?> left
+                        </span>
+                        <span class="status-badge status-<?php echo htmlspecialchars($ride['status']); ?>">
                             <?php echo ucfirst($ride['status']); ?>
                         </span>
-                        &nbsp;&middot;&nbsp;
-                        Live <?php echo ucwords(str_replace('_', ' ', htmlspecialchars($liveStatus))); ?>
-                    </p>
+                        <span class="ride-meta-pill is-live">
+                            Live: <?php echo ucwords(str_replace('_', ' ', htmlspecialchars($liveStatus))); ?>
+                        </span>
+                    </div>
                 </div>
                 <div class="ride-manage-actions">
                     <a class="btn btn-secondary btn-sm" href="/ridesync/pages/ride_detail.php?id=<?php echo (int) $ride['id']; ?>">View Details</a>

@@ -62,7 +62,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
 
         <div class="profile-emergency-section">
             <div class="profile-emergency-header">
-                <h3>Emergency Contacts 🛡️</h3>
+                <h3>Emergency Contacts</h3>
                 <span class="emergency-count-badge">
                     <?php echo count($driverEmergencyContacts); ?>/3 Saved
                 </span>

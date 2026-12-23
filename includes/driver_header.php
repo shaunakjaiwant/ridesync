@@ -17,6 +17,7 @@ if (isset($_SESSION['driver_id'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RideSync Driver</title>
     <link rel="icon" type="image/png" href="/ridesync/logo-mark.png">
+    <meta name="theme-color" content="#f5f7fb">
     <link rel="stylesheet" href="/ridesync/css/theme.css?v=<?php echo $styleVersion; ?>">
     <link rel="stylesheet" href="/ridesync/css/style.css?v=<?php echo $styleVersion; ?>">
 </head>

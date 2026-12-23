@@ -16,10 +16,10 @@ if %errorlevel% neq 0 (
 
 echo.
 echo =====================================================================
-echo Step 2: Push / Sync data to Deployed Cloud Database (Aiven / Render)
+echo Step 2: Push / Sync data to Deployed Cloud Database
 echo =====================================================================
 echo.
-set /p CLOUD_PASS="Enter Aiven Cloud MySQL password for 'avnadmin' (or press Enter to skip cloud push): "
+set /p CLOUD_PASS="Enter Cloud MySQL password (or press Enter to skip cloud push): "
 
 if "%CLOUD_PASS%"=="" (
     echo.

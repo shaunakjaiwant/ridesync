@@ -622,7 +622,363 @@ if ($action === 'complete_direct_request') {
         $_SESSION['driver_error'] = $e instanceof RuntimeException ? $e->getMessage() : "Could not complete the request.";
     }
 
-    header("Location: /ridesync/pages/driver_requests.php");
+    $returnTo = $_POST['return_to'] ?? '/ridesync/pages/driver_requests.php';
+    if (!is_string($returnTo) || strpos($returnTo, '/ridesync/pages/') !== 0) {
+        $returnTo = '/ridesync/pages/driver_requests.php';
+    }
+
+    header("Location: " . $returnTo);
+    exit();
+}
+
+if ($action === 'cancel_direct_request') {
+    $requestId = (int) ($_POST['request_id'] ?? 0);
+    $returnTo = $_POST['return_to'] ?? '/ridesync/pages/driver_requests.php';
+    if (!is_string($returnTo) || strpos($returnTo, '/ridesync/pages/') !== 0) {
+        $returnTo = '/ridesync/pages/driver_requests.php';
+    }
+
+    if ($requestId <= 0) {
+        $_SESSION['driver_error'] = "Choose a valid accepted request.";
+        header("Location: " . $returnTo);
+        exit();
+    }
+
+    mysqli_begin_transaction($conn);
+
+    try {
+        $stmt = mysqli_prepare($conn,
+            "SELECT id, rider_user_id, pickup, drop_location
+             FROM driver_ride_requests
+             WHERE id = ? AND driver_id = ? AND request_status = 'accepted'
+             LIMIT 1
+             FOR UPDATE"
+        );
+        mysqli_stmt_bind_param($stmt, "ii", $requestId, $driverId);
+        mysqli_stmt_execute($stmt);
+        $request = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+
+        if (!$request) {
+            throw new RuntimeException("Accepted request not found or already completed.");
+        }
+
+        $stmt = mysqli_prepare($conn,
+            "UPDATE driver_ride_requests
+             SET request_status = 'cancelled', responded_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND driver_id = ? AND request_status = 'accepted'"
+        );
+        mysqli_stmt_bind_param($stmt, "ii", $requestId, $driverId);
+        mysqli_stmt_execute($stmt);
+
+        if (mysqli_stmt_affected_rows($stmt) !== 1) {
+            throw new RuntimeException("Could not cancel this trip.");
+        }
+
+        if (!empty($request['rider_user_id'])) {
+            ridesync_create_notification(
+                $conn,
+                (int) $request['rider_user_id'],
+                null,
+                'Driver cancelled trip',
+                'The driver cancelled the trip from ' . $request['pickup'] . ' to ' . $request['drop_location'] . '.'
+            );
+        }
+
+        mysqli_commit($conn);
+        $_SESSION['driver_success'] = "Trip cancelled. You can now go online again.";
+    } catch (Throwable $e) {
+        mysqli_rollback($conn);
+        $_SESSION['driver_error'] = $e instanceof RuntimeException ? $e->getMessage() : "Could not cancel the trip.";
+    }
+
+    header("Location: " . $returnTo);
+    exit();
+}
+
+if ($action === 'update_community_ride_status') {
+    $rideId = (int) ($_POST['ride_id'] ?? 0);
+    $nextStatus = trim((string) ($_POST['next_status'] ?? ''));
+    $returnTo = $_POST['return_to'] ?? '/ridesync/pages/driver_requests.php#community-rides';
+    if (!is_string($returnTo) || strpos($returnTo, '/ridesync/pages/') !== 0) {
+        $returnTo = '/ridesync/pages/driver_requests.php#community-rides';
+    }
+
+    if ($rideId <= 0 || !in_array($nextStatus, ['arriving', 'active'], true)) {
+        $_SESSION['driver_error'] = "Choose a valid ride status update.";
+        header("Location: " . $returnTo);
+        exit();
+    }
+
+    mysqli_begin_transaction($conn);
+
+    try {
+        $stmt = mysqli_prepare($conn,
+            "SELECT ls.ride_id, ls.live_status, r.user_id, r.origin, r.destination, r.status AS ride_status
+             FROM ride_live_status ls
+             JOIN rides r ON r.id = ls.ride_id
+             WHERE ls.ride_id = ? AND ls.driver_id = ? AND ls.live_status IN ('driver_assigned', 'arriving')
+             LIMIT 1
+             FOR UPDATE"
+        );
+        mysqli_stmt_bind_param($stmt, "ii", $rideId, $driverId);
+        mysqli_stmt_execute($stmt);
+        $ride = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+
+        if (!$ride) {
+            throw new RuntimeException("Assigned ride not found or already started.");
+        }
+
+        if ($ride['live_status'] === 'arriving' && $nextStatus === 'arriving') {
+            throw new RuntimeException("Ride is already marked as arriving.");
+        }
+
+        $driverName = $_SESSION['driver_name'] ?? 'Your driver';
+        $note = $nextStatus === 'arriving'
+            ? $driverName . ' is on the way to the pickup point.'
+            : $driverName . ' started the trip.';
+
+        ridesync_update_live_status($conn, $rideId, $nextStatus, $note, $driverId, $nextStatus === 'arriving' ? 5 : 0);
+
+        if ($nextStatus === 'active' && ($ride['ride_status'] ?? '') === 'open') {
+            $closeStmt = mysqli_prepare($conn, "UPDATE rides SET status = 'closed' WHERE id = ? AND status = 'open'");
+            if ($closeStmt) {
+                mysqli_stmt_bind_param($closeStmt, "i", $rideId);
+                mysqli_stmt_execute($closeStmt);
+            }
+        }
+
+        $notifTitle = $nextStatus === 'arriving' ? 'Driver arriving' : 'Trip started';
+        $notifBody = $nextStatus === 'arriving'
+            ? $driverName . ' is arriving for your ride from ' . $ride['origin'] . ' to ' . $ride['destination'] . '.'
+            : $driverName . ' has started your trip from ' . $ride['origin'] . ' to ' . $ride['destination'] . '.';
+
+        if (!empty($ride['user_id'])) {
+            ridesync_create_notification($conn, (int) $ride['user_id'], $driverId, $notifTitle, $notifBody);
+        }
+
+        if (ridesync_table_exists($conn, 'matches')) {
+            $mStmt = mysqli_prepare($conn, "SELECT matched_user_id FROM matches WHERE ride_id = ? AND status = 'accepted'");
+            if ($mStmt) {
+                mysqli_stmt_bind_param($mStmt, "i", $rideId);
+                mysqli_stmt_execute($mStmt);
+                $matchedRows = mysqli_stmt_get_result($mStmt);
+                while ($mRow = mysqli_fetch_assoc($matchedRows)) {
+                    ridesync_create_notification($conn, (int) $mRow['matched_user_id'], $driverId, $notifTitle, $notifBody);
+                }
+            }
+        }
+
+        mysqli_commit($conn);
+        $_SESSION['driver_success'] = $nextStatus === 'arriving' ? "Marked as arriving." : "Trip started.";
+    } catch (Throwable $e) {
+        mysqli_rollback($conn);
+        $_SESSION['driver_error'] = $e instanceof RuntimeException ? $e->getMessage() : "Could not update ride status.";
+    }
+
+    header("Location: " . $returnTo);
+    exit();
+}
+
+if ($action === 'complete_community_ride') {
+    $rideId = (int) ($_POST['ride_id'] ?? 0);
+    $returnTo = $_POST['return_to'] ?? '/ridesync/pages/driver_requests.php#community-rides';
+    if (!is_string($returnTo) || strpos($returnTo, '/ridesync/pages/') !== 0) {
+        $returnTo = '/ridesync/pages/driver_requests.php#community-rides';
+    }
+
+    if ($rideId <= 0) {
+        $_SESSION['driver_error'] = "Choose a valid ride.";
+        header("Location: " . $returnTo);
+        exit();
+    }
+
+    mysqli_begin_transaction($conn);
+
+    try {
+        $stmt = mysqli_prepare($conn,
+            "SELECT ls.ride_id, ls.live_status, r.user_id, r.origin, r.destination, r.route_distance_km, r.status AS ride_status
+             FROM ride_live_status ls
+             JOIN rides r ON r.id = ls.ride_id
+             WHERE ls.ride_id = ? AND ls.driver_id = ? AND ls.live_status IN ('driver_assigned', 'arriving', 'active')
+             LIMIT 1
+             FOR UPDATE"
+        );
+        mysqli_stmt_bind_param($stmt, "ii", $rideId, $driverId);
+        mysqli_stmt_execute($stmt);
+        $ride = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+
+        if (!$ride) {
+            throw new RuntimeException("Assigned ride not found or already completed.");
+        }
+
+        $distanceKm = ridesync_float_or_null($ride['route_distance_km'] ?? null);
+        if ($distanceKm === null || $distanceKm <= 0) {
+            $distanceKm = ridesync_estimate_route_distance($ride['origin'], $ride['destination']);
+        }
+        $fare = ridesync_driver_fare_estimate($distanceKm);
+
+        $recorded = ridesync_record_driver_trip(
+            $conn,
+            $driverId,
+            $ride['origin'],
+            $ride['destination'],
+            $fare,
+            $distanceKm,
+            'community_ride',
+            $rideId
+        );
+
+        if (!$recorded) {
+            throw new RuntimeException("Could not record this trip in driver history.");
+        }
+
+        ridesync_update_live_status(
+            $conn,
+            $rideId,
+            'completed',
+            'Trip completed by driver.',
+            $driverId,
+            0
+        );
+
+        if (($ride['ride_status'] ?? '') === 'open') {
+            $closeStmt = mysqli_prepare($conn, "UPDATE rides SET status = 'closed' WHERE id = ? AND status = 'open'");
+            if ($closeStmt) {
+                mysqli_stmt_bind_param($closeStmt, "i", $rideId);
+                mysqli_stmt_execute($closeStmt);
+            }
+        }
+
+        if (!empty($ride['user_id'])) {
+            ridesync_wallet_record_fare_due(
+                $conn,
+                (int) $ride['user_id'],
+                $rideId,
+                $driverId,
+                $fare,
+                'Community ride fare from ' . $ride['origin'] . ' to ' . $ride['destination'],
+                'community_ride',
+                $rideId
+            );
+
+            ridesync_create_notification(
+                $conn,
+                (int) $ride['user_id'],
+                $driverId,
+                'Ride completed',
+                'Your ride from ' . $ride['origin'] . ' to ' . $ride['destination'] . ' was marked completed.'
+            );
+        }
+
+        if (ridesync_table_exists($conn, 'matches')) {
+            $mStmt = mysqli_prepare($conn, "SELECT matched_user_id FROM matches WHERE ride_id = ? AND status = 'accepted'");
+            if ($mStmt) {
+                mysqli_stmt_bind_param($mStmt, "i", $rideId);
+                mysqli_stmt_execute($mStmt);
+                $matchedRows = mysqli_stmt_get_result($mStmt);
+                while ($mRow = mysqli_fetch_assoc($matchedRows)) {
+                    ridesync_create_notification(
+                        $conn,
+                        (int) $mRow['matched_user_id'],
+                        $driverId,
+                        'Ride completed',
+                        'Your ride from ' . $ride['origin'] . ' to ' . $ride['destination'] . ' was marked completed.'
+                    );
+                }
+            }
+        }
+
+        mysqli_commit($conn);
+        $_SESSION['driver_success'] = "Ride completed and added to earnings. You can now go online again.";
+    } catch (Throwable $e) {
+        mysqli_rollback($conn);
+        $_SESSION['driver_error'] = $e instanceof RuntimeException ? $e->getMessage() : "Could not complete the ride.";
+    }
+
+    header("Location: " . $returnTo);
+    exit();
+}
+
+if ($action === 'cancel_community_ride') {
+    $rideId = (int) ($_POST['ride_id'] ?? 0);
+    $returnTo = $_POST['return_to'] ?? '/ridesync/pages/driver_requests.php#community-rides';
+    if (!is_string($returnTo) || strpos($returnTo, '/ridesync/pages/') !== 0) {
+        $returnTo = '/ridesync/pages/driver_requests.php#community-rides';
+    }
+
+    if ($rideId <= 0) {
+        $_SESSION['driver_error'] = "Choose a valid ride.";
+        header("Location: " . $returnTo);
+        exit();
+    }
+
+    mysqli_begin_transaction($conn);
+
+    try {
+        $stmt = mysqli_prepare($conn,
+            "SELECT ls.ride_id, r.user_id, r.origin, r.destination
+             FROM ride_live_status ls
+             JOIN rides r ON r.id = ls.ride_id
+             WHERE ls.ride_id = ? AND ls.driver_id = ? AND ls.live_status IN ('driver_assigned', 'arriving', 'active')
+             LIMIT 1
+             FOR UPDATE"
+        );
+        mysqli_stmt_bind_param($stmt, "ii", $rideId, $driverId);
+        mysqli_stmt_execute($stmt);
+        $ride = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+
+        if (!$ride) {
+            throw new RuntimeException("Assigned ride not found or already completed.");
+        }
+
+        $cancelNote = 'Driver cancelled assignment. Searching for another driver.';
+        $clearStmt = mysqli_prepare($conn,
+            "UPDATE ride_live_status
+             SET driver_id = NULL,
+                 live_status = 'searching',
+                 eta_minutes = NULL,
+                 note = ?,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE ride_id = ? AND driver_id = ?"
+        );
+        if (!$clearStmt) {
+            throw new RuntimeException("Could not release ride assignment.");
+        }
+        mysqli_stmt_bind_param($clearStmt, "sii", $cancelNote, $rideId, $driverId);
+        mysqli_stmt_execute($clearStmt);
+
+        if (mysqli_stmt_affected_rows($clearStmt) !== 1) {
+            throw new RuntimeException("Could not release ride assignment.");
+        }
+
+        if (class_exists('RideSyncRealtimeEventService')) {
+            RideSyncRealtimeEventService::publishForRide($conn, $rideId, 'ride.status.updated', [
+                'ride_id' => $rideId,
+                'live_status' => 'searching',
+                'driver_id' => null,
+                'eta_minutes' => null,
+                'note' => $cancelNote,
+            ]);
+        }
+
+        if (!empty($ride['user_id'])) {
+            ridesync_create_notification(
+                $conn,
+                (int) $ride['user_id'],
+                null,
+                'Driver cancelled ride',
+                'The assigned driver cancelled the ride from ' . $ride['origin'] . ' to ' . $ride['destination'] . '. Your ride is back to searching.'
+            );
+        }
+
+        mysqli_commit($conn);
+        $_SESSION['driver_success'] = "Ride assignment cancelled. You can now go online again.";
+    } catch (Throwable $e) {
+        mysqli_rollback($conn);
+        $_SESSION['driver_error'] = $e instanceof RuntimeException ? $e->getMessage() : "Could not cancel the ride.";
+    }
+
+    header("Location: " . $returnTo);
     exit();
 }
 

@@ -27,8 +27,25 @@ if (!ridesync_driver_onboarding_complete($state)) {
 }
 
 $isVerifiedDriver = ridesync_driver_is_verified($state);
-$communityRideCount = ridesync_count_driver_community_rides($conn, $driverId);
-$communityRides = ridesync_fetch_driver_community_rides($conn, $driverId, 3);
+$activeTrip = ridesync_fetch_driver_active_trip($conn, $driverId);
+$recentDashboardTrips = [];
+if (ridesync_table_exists($conn, 'driver_ride_history')) {
+    $rtStmt = mysqli_prepare($conn,
+        "SELECT pickup, drop_location, fare, distance_km, source_type, completed_at
+         FROM driver_ride_history
+         WHERE driver_id = ?
+         ORDER BY completed_at DESC
+         LIMIT 5"
+    );
+    if ($rtStmt) {
+        mysqli_stmt_bind_param($rtStmt, "i", $driverId);
+        mysqli_stmt_execute($rtStmt);
+        $rtRes = mysqli_stmt_get_result($rtStmt);
+        while ($rtRow = mysqli_fetch_assoc($rtRes)) {
+            $recentDashboardTrips[] = $rtRow;
+        }
+    }
+}
 
 require_once __DIR__ . '/../includes/driver_header.php';
 ?>
@@ -36,11 +53,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
 <div data-driver-live>
 <div class="driver-page-header driver-cockpit-header">
     <div>
-        <div class="driver-kicker-badge">
-            <span class="radar-dot <?php echo $state['availability'] === 'online' ? 'is-online' : 'is-offline'; ?>"></span>
-            <span>Driver Cockpit</span>
-        </div>
-        <h1>Welcome, <?php echo htmlspecialchars($_SESSION['driver_name']); ?> 🚗</h1>
+        <h1>Welcome, <?php echo htmlspecialchars($_SESSION['driver_name']); ?></h1>
     </div>
     <div class="driver-header-status-badge driver-status-<?php echo htmlspecialchars($state['availability']); ?>">
         <span class="status-indicator-dot"></span>
@@ -51,40 +64,9 @@ require_once __DIR__ . '/../includes/driver_header.php';
 <?php ridesync_flash('driver_success', 'alert-success'); ?>
 <?php ridesync_flash('driver_error', 'alert-error'); ?>
 
-<?php if ((int) ($state['completed_trips'] ?? 0) === 0 && (int) ($state['pending_requests'] ?? 0) === 0): ?>
-    <section class="quick-start-onboarding-banner driver-onboarding-banner">
-        <div class="onboarding-banner-info">
-            <span class="onboarding-badge badge-emerald">
-                <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.5 2.8C2.05 10.9 2 11.2 2 11.5V16c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/></svg>
-                Driver Onboarding
-            </span>
-            <h2>Ready to start accepting passenger requests?</h2>
-            <p>Set your availability status to Online to start receiving passenger matching requests across campus.</p>
-        </div>
-        <div class="onboarding-cards-grid">
-            <a href="/ridesync/pages/driver_requests.php" class="onboarding-card">
-                <span class="card-kicker kicker-blue">
-                    View Requests
-                    <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
-                </span>
-                <strong>Passenger Ride Requests</strong>
-                <small>Review incoming rider requests.</small>
-            </a>
-            <a href="/ridesync/pages/driver_profile.php" class="onboarding-card">
-                <span class="card-kicker kicker-green">
-                    Verification Docs
-                    <svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
-                </span>
-                <strong>Driver Documents</strong>
-                <small>Keep your verification up to date.</small>
-            </a>
-        </div>
-    </section>
-<?php endif; ?>
-
 <section id="driver-availability" class="driver-home-card driver-cockpit-hero <?php echo $state['availability'] === 'online' ? 'is-live-active' : ''; ?>">
     <div class="driver-availability-info">
-        <span class="driver-kicker-label">Availability Radar</span>
+        <span class="driver-kicker-label">Availability</span>
         <h2>
             <?php if (!$isVerifiedDriver): ?>
                 Verification review required
@@ -101,35 +83,51 @@ require_once __DIR__ . '/../includes/driver_header.php';
         </p>
     </div>
 
-    <form action="/ridesync/actions/driver_account_action.php" method="POST" data-driver-availability-form class="driver-toggle-form">
-        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
-        <input type="hidden" name="action_type" value="toggle_availability">
-        <input type="hidden" name="current_lat" value="">
-        <input type="hidden" name="current_lng" value="">
+    <div class="driver-availability-actions">
         <?php if ($state['availability'] === 'online'): ?>
-            <input type="hidden" name="status" value="offline">
-            <button type="submit" class="driver-toggle driver-toggle-off btn-glow-off">
-                <span class="power-icon">&cir;</span> Go Offline
-            </button>
-        <?php elseif (!$isVerifiedDriver): ?>
-            <input type="hidden" name="status" value="online">
-            <button type="submit" class="driver-toggle driver-toggle-off" disabled>Pending Review</button>
-        <?php else: ?>
-            <input type="hidden" name="status" value="online">
-            <button type="submit" class="driver-toggle driver-toggle-on btn-glow-on">
-                <span class="power-icon">&bull;</span> Go Online
-            </button>
+            <form action="/ridesync/actions/driver_account_action.php" method="POST" data-driver-availability-form class="driver-toggle-form">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+                <input type="hidden" name="action_type" value="toggle_availability">
+                <input type="hidden" name="current_lat" value="">
+                <input type="hidden" name="current_lng" value="">
+                <input type="hidden" name="status" value="online">
+                <button type="submit" class="btn btn-secondary">Refresh GPS</button>
+            </form>
         <?php endif; ?>
-    </form>
+
+        <form action="/ridesync/actions/driver_account_action.php" method="POST" data-driver-availability-form class="driver-toggle-form">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+            <input type="hidden" name="action_type" value="toggle_availability">
+            <input type="hidden" name="current_lat" value="">
+            <input type="hidden" name="current_lng" value="">
+            <?php if ($state['availability'] === 'online'): ?>
+                <input type="hidden" name="status" value="offline">
+                <button type="submit" class="driver-toggle driver-toggle-off btn-glow-off">
+                    <span class="power-icon">&cir;</span> Go Offline
+                </button>
+            <?php elseif (!$isVerifiedDriver): ?>
+                <input type="hidden" name="status" value="online">
+                <button type="submit" class="driver-toggle driver-toggle-off" disabled>Pending Review</button>
+            <?php else: ?>
+                <input type="hidden" name="status" value="online">
+                <button type="submit" class="driver-toggle driver-toggle-on btn-glow-on">
+                    <span class="power-icon">&bull;</span> Go Online
+                </button>
+            <?php endif; ?>
+        </form>
+    </div>
 </section>
 
-<?php if ((int) ($state['active_workload'] ?? 0) > 0): ?>
+<?php if ($activeTrip !== null): ?>
+    <?php echo ridesync_render_driver_active_trip_card($activeTrip, $_SESSION['csrf_token'], '/ridesync/pages/driver_dashboard.php'); ?>
+<?php elseif ((int) ($state['active_workload'] ?? 0) > 0): ?>
     <section class="driver-notice-card active-trip-banner">
         <div class="active-trip-pulse"></div>
-        <div>
+        <div style="flex: 1;">
             <strong>Active trip in progress</strong>
             <span>You are currently on a trip and hidden from new dispatch requests.</span>
         </div>
+        <a href="/ridesync/pages/driver_requests.php" class="btn btn-secondary btn-sm">View Active Trip</a>
     </section>
 <?php endif; ?>
 
@@ -176,6 +174,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
     </div>
 </div>
 
+<?php if (!$isVerifiedDriver): ?>
 <!-- Per-Document Verification Status Card -->
 <section class="driver-panel driver-compliance-panel">
     <div class="driver-compliance-header">
@@ -233,8 +232,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
         <?php endforeach; ?>
     </div>
 </section>
-
-<nav class="panel-action-rail driver-command-rail" aria-label="Primary driver actions">
+<?php endif; ?>
     <a class="panel-action-card is-primary" href="/ridesync/pages/driver_requests.php">
         <div class="action-card-left">
             <span class="action-icon-badge">
@@ -276,66 +274,63 @@ require_once __DIR__ . '/../includes/driver_header.php';
     </a>
 </nav>
 
-<section class="driver-panel driver-community-panel">
-    <div class="driver-panel-header">
-        <div>
-            <span class="driver-kicker">Community Pool</span>
-            <h2><?php echo (int) $communityRideCount; ?> posted ride<?php echo $communityRideCount === 1 ? '' : 's'; ?> waiting for driver support</h2>
-            <p>These are rides posted from the user side. Drivers can pick them up when verified and online.</p>
+<div class="driver-dashboard-split">
+    <section class="driver-panel">
+        <div class="driver-panel-header">
+            <div>
+                <h2>Latest Completed Trips</h2>
+            </div>
+            <a href="/ridesync/pages/driver_history.php" class="btn btn-secondary btn-sm">Full History</a>
         </div>
-        <a href="/ridesync/pages/driver_requests.php#community-rides" class="btn btn-secondary">Open Pool</a>
-    </div>
+        <?php if (count($recentDashboardTrips) === 0): ?>
+            <p class="driver-empty">No completed trips yet. Accept a direct request or community ride to start earning.</p>
+        <?php else: ?>
+            <div class="driver-list">
+                <?php foreach ($recentDashboardTrips as $trip): ?>
+                    <div class="driver-list-item">
+                        <div>
+                            <strong><?php echo ridesync_render_short_address($trip['pickup'], 26); ?> <span class="route-arrow">&rarr;</span> <?php echo ridesync_render_short_address($trip['drop_location'], 26); ?></strong>
+                            <span>
+                                <?php echo number_format((float) $trip['distance_km'], 1); ?> km &middot; <?php echo date('M j, g:i A', strtotime($trip['completed_at'])); ?>
+                                <?php if (!empty($trip['source_type'])): ?>
+                                    &middot; <span class="driver-source-pill"><?php echo $trip['source_type'] === 'community_ride' ? 'Community' : 'Direct'; ?></span>
+                                <?php endif; ?>
+                            </span>
+                        </div>
+                        <strong><?php echo ridesync_format_money($trip['fare']); ?></strong>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
 
-    <?php if (count($communityRides) === 0): ?>
-        <p class="driver-empty">No open posted rides right now. New user posts will appear here automatically.</p>
-    <?php else: ?>
-        <div class="driver-opportunity-list">
-            <?php foreach ($communityRides as $ride): ?>
-                <?php
-                    $isAssignedToDriver = (int) ($ride['assigned_driver_id'] ?? 0) === $driverId;
-                    $etaMinutes = ridesync_driver_community_eta($ride, $state);
-                    $fareEstimate = ridesync_driver_community_fare($ride);
-                ?>
-                <article class="driver-opportunity-card">
-                    <div class="driver-opportunity-main">
-                        <span class="driver-opportunity-status <?php echo $isAssignedToDriver ? 'is-assigned' : ''; ?>">
-                            <?php echo $isAssignedToDriver ? 'Assigned to you' : 'Open ride'; ?>
-                        </span>
-                        <h3><?php echo ridesync_render_short_address($ride['origin'], 30); ?> <span class="route-arrow">&rarr;</span> <?php echo ridesync_render_short_address($ride['destination'], 30); ?></h3>
-                        <p>
-                            <?php echo htmlspecialchars(ridesync_driver_community_time_label($ride)); ?>
-                            &middot; <?php echo (int) $ride['seats_available']; ?> seat<?php echo (int) $ride['seats_available'] === 1 ? '' : 's'; ?>
-                            <?php if (!empty($ride['poster_name'])): ?>
-                                &middot; Posted by <?php echo htmlspecialchars($ride['poster_name']); ?>
-                            <?php endif; ?>
-                        </p>
-                    </div>
-                    <div class="driver-opportunity-side">
-                        <strong><?php echo formatCost($fareEstimate); ?></strong>
-                        <span>
-                            <?php echo $etaMinutes !== null ? $etaMinutes . ' min pickup ETA' : 'Pickup ETA after location update'; ?>
-                        </span>
-                        <?php if ($isAssignedToDriver): ?>
-                            <button type="button" class="btn btn-secondary" disabled>Already Assigned</button>
-                        <?php elseif (!$isVerifiedDriver): ?>
-                            <button type="button" class="btn btn-secondary" disabled>Verification Needed</button>
-                        <?php elseif ($state['availability'] !== 'online'): ?>
-                            <button type="button" class="btn btn-secondary" disabled>Go Online First</button>
-                        <?php else: ?>
-                            <form action="/ridesync/actions/driver_account_action.php" method="POST">
-                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
-                                <input type="hidden" name="action_type" value="claim_community_ride">
-                                <input type="hidden" name="ride_id" value="<?php echo (int) $ride['id']; ?>">
-                                <input type="hidden" name="return_to" value="/ridesync/pages/driver_dashboard.php">
-                                <button type="submit" class="btn btn-primary">Drive This Ride</button>
-                            </form>
-                        <?php endif; ?>
-                    </div>
-                </article>
-            <?php endforeach; ?>
+    <section class="driver-panel">
+        <div class="driver-panel-header">
+            <div>
+                <h2>Vehicle &amp; Dispatch Status</h2>
+            </div>
+            <a href="/ridesync/pages/driver_profile.php" class="btn btn-secondary btn-sm">Edit Profile</a>
         </div>
-    <?php endif; ?>
-</section>
+        <div class="driver-list compact">
+            <div class="driver-list-item">
+                <span>Verification</span>
+                <strong><?php echo $isVerifiedDriver ? 'Verified & Ready' : 'Pending Review'; ?></strong>
+            </div>
+            <div class="driver-list-item">
+                <span>Vehicle</span>
+                <strong><?php echo htmlspecialchars($state['vehicle']['vehicle_number'] ?? 'Not set'); ?></strong>
+            </div>
+            <div class="driver-list-item">
+                <span>GPS Location</span>
+                <strong><?php echo (!empty($state['current_lat']) && !empty($state['current_lng'])) ? 'Synced' : 'Not synced yet'; ?></strong>
+            </div>
+            <div class="driver-list-item">
+                <span>Total Earnings</span>
+                <strong><?php echo ridesync_format_money($state['total_earnings'] ?? 0); ?></strong>
+            </div>
+        </div>
+    </section>
+</div>
 </div>
 
 <?php require_once __DIR__ . '/../includes/driver_footer.php'; ?>

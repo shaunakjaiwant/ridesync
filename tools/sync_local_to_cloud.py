@@ -3,7 +3,7 @@
 RideSync - Local to Cloud Database Synchronization & Link Tool
 
 Syncs all exported local RideSync data directly into the deployed cloud MySQL database
-(Aiven for MySQL / Render).
+(TiDB Cloud / Managed MySQL / Render).
 """
 
 import os
@@ -15,10 +15,10 @@ from pathlib import Path
 import pymysql
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_HOST = os.environ.get("RIDESYNC_DB_HOST", "ridesync-db-ridesync-db.k.aivencloud.com")
-DEFAULT_PORT = int(os.environ.get("RIDESYNC_DB_PORT", 26498))
-DEFAULT_USER = os.environ.get("RIDESYNC_DB_USER", "avnadmin")
-DEFAULT_DB   = os.environ.get("RIDESYNC_DB_NAME", "defaultdb")
+DEFAULT_HOST = os.environ.get("RIDESYNC_DB_HOST", "")
+DEFAULT_PORT = int(os.environ.get("RIDESYNC_DB_PORT", 4000))
+DEFAULT_USER = os.environ.get("RIDESYNC_DB_USER", "")
+DEFAULT_DB   = os.environ.get("RIDESYNC_DB_NAME", "ridesync_db")
 DEFAULT_SQL  = ROOT_DIR / "storage" / "exports" / "ridesync_cloud_import.sql"
 CA_PATH      = ROOT_DIR / "ca.pem"
 

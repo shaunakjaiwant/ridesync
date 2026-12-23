@@ -11,7 +11,7 @@ $port     = (int) ($mysqlConfig['port'] ?? 3306);
 $conn = mysqli_init();
 mysqli_options($conn, MYSQLI_OPT_CONNECT_TIMEOUT, (int) ($mysqlConfig['connect_timeout'] ?? 5));
 
-$useSsl = ridesync_env('RIDESYNC_DB_SSL', true);
+$useSsl = ridesync_env_bool('RIDESYNC_DB_SSL', true);
 $isLocalhost = in_array($host, ['localhost', '127.0.0.1', '::1'], true);
 $flags = ($useSsl && !$isLocalhost) ? MYSQLI_CLIENT_SSL : 0;
 
@@ -21,7 +21,7 @@ if ($flags & MYSQLI_CLIENT_SSL) {
 }
 
 $connectExceptionMessage = null;
-$usePersistent = ridesync_env('RIDESYNC_DB_PERSISTENT', true);
+$usePersistent = ridesync_env_bool('RIDESYNC_DB_PERSISTENT', true);
 $connectHost = ($usePersistent && !$isLocalhost && !str_starts_with((string)$host, 'p:')) ? ('p:' . $host) : $host;
 
 try {
@@ -84,11 +84,14 @@ if (!$connected) {
             <p style="color: #94a3b8; font-size: 0.95rem; line-height: 1.5; margin-bottom: 24px;">
                 RideSync is currently unable to connect to the database service. Please check your cloud database host and credentials in your deployment configuration.
             </p>
+            <?php if (ridesync_is_debug()): ?>
             <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); border-radius: 8px; padding: 12px 16px; text-align: left; font-family: monospace; font-size: 0.82rem; color: #fca5a5; overflow-x: auto; margin-bottom: 24px;">
                 <strong>Host:</strong> <?php echo htmlspecialchars($host); ?><br>
                 <strong>Error:</strong> <?php echo htmlspecialchars($error); ?>
             </div>
-            <a href="javascript:location.reload()" class="btn btn-primary" style="display: inline-block; padding: 10px 24px; border-radius: 8px; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 600;">Retry Connection</a>
+            <?php endif; ?>
+            <?php $retryUrl = htmlspecialchars((string) ($_SERVER['REQUEST_URI'] ?? '/ridesync/'), ENT_QUOTES, 'UTF-8'); ?>
+            <a href="<?php echo $retryUrl; ?>" class="btn btn-primary" style="display: inline-block; padding: 10px 24px; border-radius: 8px; background: #2563eb; color: #ffffff; text-decoration: none; font-weight: 600;">Retry Connection</a>
         </main>
     </body>
     </html>

@@ -22,11 +22,11 @@ services:
       - key: RIDESYNC_DB_HOST
         sync: false
       - key: RIDESYNC_DB_PORT
-        value: "26498"
+        value: "4000"
       - key: RIDESYNC_DB_NAME
-        value: defaultdb
+        value: ridesync_db
       - key: RIDESYNC_DB_USER
-        value: avnadmin
+        sync: false
       - key: RIDESYNC_DB_PASSWORD
         sync: false
       - key: RIDESYNC_DOCUMENT_ENCRYPTION_KEY
@@ -64,10 +64,10 @@ services:
       - key: RIDESYNC_DB_HOST
         sync: false
       - key: RIDESYNC_DB_PORT
-        value: "26498"
+        value: "4000"
       - key: RIDESYNC_DB_NAME
-        value: defaultdb
+        value: ridesync_db
       - key: RIDESYNC_DB_USER
-        value: avnadmin
+        sync: false
       - key: RIDESYNC_DB_PASSWORD
         sync: false

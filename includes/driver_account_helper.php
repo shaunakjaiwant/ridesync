@@ -401,4 +401,220 @@ function ridesync_driver_is_verified($state) {
 function ridesync_format_money($amount) {
     return '&#8377;' . number_format((float) $amount, 2);
 }
+
+function ridesync_driver_maps_url(string $origin, string $destination): string {
+    return 'https://www.google.com/maps/dir/?api=1&origin=' . rawurlencode(trim($origin))
+        . '&destination=' . rawurlencode(trim($destination));
+}
+
+function ridesync_fetch_driver_active_trip($conn, int $driverId): ?array {
+    if (!$conn instanceof mysqli || $driverId <= 0) {
+        return null;
+    }
+
+    if (ridesync_table_exists($conn, 'driver_ride_requests')) {
+        $stmt = mysqli_prepare($conn,
+            "SELECT rr.id, rr.rider_user_id, rr.pickup, rr.drop_location, rr.estimated_fare,
+                    rr.route_distance_km, rr.requested_at, rr.responded_at,
+                    u.name AS rider_name, u.college AS rider_college
+             FROM driver_ride_requests rr
+             LEFT JOIN users u ON u.id = rr.rider_user_id
+             WHERE rr.driver_id = ? AND rr.request_status = 'accepted'
+             ORDER BY COALESCE(rr.responded_at, rr.requested_at) ASC
+             LIMIT 1"
+        );
+        if ($stmt) {
+            mysqli_stmt_bind_param($stmt, "i", $driverId);
+            mysqli_stmt_execute($stmt);
+            $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+            if ($row) {
+                $distanceKm = ridesync_float_or_null($row['route_distance_km'] ?? null);
+                if ($distanceKm === null || $distanceKm <= 0) {
+                    $distanceKm = ridesync_estimate_route_distance($row['pickup'], $row['drop_location']);
+                }
+                $fare = (float) ($row['estimated_fare'] ?? 0);
+                if ($fare <= 0) {
+                    $fare = ridesync_driver_fare_estimate($distanceKm);
+                }
+
+                return [
+                    'source_type' => 'direct_request',
+                    'id' => (int) $row['id'],
+                    'pickup' => (string) $row['pickup'],
+                    'drop_location' => (string) $row['drop_location'],
+                    'rider_name' => (string) ($row['rider_name'] ?? 'Rider'),
+                    'rider_college' => (string) ($row['rider_college'] ?? ''),
+                    'fare' => $fare,
+                    'distance_km' => (float) $distanceKm,
+                    'live_status' => 'accepted',
+                    'time_label' => !empty($row['responded_at'])
+                        ? 'Accepted ' . date('g:i A', strtotime($row['responded_at']))
+                        : 'Accepted ' . date('g:i A', strtotime($row['requested_at'])),
+                ];
+            }
+        }
+    }
+
+    if (ridesync_table_exists($conn, 'ride_live_status') && ridesync_table_exists($conn, 'rides')) {
+        $stmt = mysqli_prepare($conn,
+            "SELECT r.id, r.origin, r.destination, r.route_distance_km, r.travel_date, r.travel_time,
+                    r.seats_available, ls.live_status, ls.eta_minutes,
+                    u.name AS rider_name, u.college AS rider_college
+             FROM ride_live_status ls
+             JOIN rides r ON r.id = ls.ride_id
+             JOIN users u ON u.id = r.user_id
+             WHERE ls.driver_id = ? AND ls.live_status IN ('driver_assigned', 'arriving', 'active')
+             ORDER BY ls.updated_at DESC
+             LIMIT 1"
+        );
+        if ($stmt) {
+            mysqli_stmt_bind_param($stmt, "i", $driverId);
+            mysqli_stmt_execute($stmt);
+            $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+            if ($row) {
+                $distanceKm = ridesync_float_or_null($row['route_distance_km'] ?? null);
+                if ($distanceKm === null || $distanceKm <= 0) {
+                    $distanceKm = ridesync_estimate_route_distance($row['origin'], $row['destination']);
+                }
+                $fare = ridesync_driver_fare_estimate($distanceKm);
+                $ts = strtotime(($row['travel_date'] ?? '') . ' ' . ($row['travel_time'] ?? ''));
+
+                return [
+                    'source_type' => 'community_ride',
+                    'id' => (int) $row['id'],
+                    'pickup' => (string) $row['origin'],
+                    'drop_location' => (string) $row['destination'],
+                    'rider_name' => (string) ($row['rider_name'] ?? 'Rider'),
+                    'rider_college' => (string) ($row['rider_college'] ?? ''),
+                    'fare' => (float) $fare,
+                    'distance_km' => (float) $distanceKm,
+                    'live_status' => (string) $row['live_status'],
+                    'eta_minutes' => isset($row['eta_minutes']) ? (int) $row['eta_minutes'] : null,
+                    'seats_available' => (int) ($row['seats_available'] ?? 1),
+                    'time_label' => $ts ? date('M j, g:i A', $ts) : 'Scheduled ride',
+                ];
+            }
+        }
+    }
+
+    return null;
+}
+
+function ridesync_render_driver_active_trip_card(array $trip, string $csrfToken, string $returnTo): string {
+    $isCommunity = ($trip['source_type'] ?? '') === 'community_ride';
+    $statusMap = [
+        'accepted' => ['Accepted', 'status-accepted'],
+        'driver_assigned' => ['Assigned', 'status-pending'],
+        'arriving' => ['Arriving', 'status-pending'],
+        'active' => ['In Progress', 'status-accepted'],
+    ];
+    $liveStatus = (string) ($trip['live_status'] ?? 'accepted');
+    [$statusLabel, $statusClass] = $statusMap[$liveStatus] ?? ['Active', 'status-pending'];
+
+    $pickupHtml = function_exists('ridesync_render_short_address')
+        ? ridesync_render_short_address($trip['pickup'], 34)
+        : htmlspecialchars($trip['pickup']);
+    $dropHtml = function_exists('ridesync_render_short_address')
+        ? ridesync_render_short_address($trip['drop_location'], 34)
+        : htmlspecialchars($trip['drop_location']);
+    $mapsUrl = ridesync_driver_maps_url($trip['pickup'], $trip['drop_location']);
+    $escapedCsrf = htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8');
+    $escapedReturn = htmlspecialchars($returnTo, ENT_QUOTES, 'UTF-8');
+    $tripId = (int) $trip['id'];
+
+    ob_start();
+    ?>
+    <section class="driver-panel driver-active-trip-card" aria-label="Current active trip">
+        <div class="driver-active-trip-header">
+            <div>
+                <span class="driver-kicker"><?php echo $isCommunity ? 'Active Community Ride' : 'Active Direct Trip'; ?></span>
+                <h2><?php echo $pickupHtml; ?> <span class="route-arrow">&rarr;</span> <?php echo $dropHtml; ?></h2>
+            </div>
+            <span class="status-badge <?php echo htmlspecialchars($statusClass, ENT_QUOTES, 'UTF-8'); ?>">
+                <?php echo htmlspecialchars($statusLabel); ?>
+            </span>
+        </div>
+
+        <div class="driver-trip-meta-pills">
+            <span class="driver-meta-pill">Rider: <strong><?php echo htmlspecialchars($trip['rider_name']); ?></strong><?php echo $trip['rider_college'] !== '' ? ' &middot; ' . htmlspecialchars($trip['rider_college']) : ''; ?></span>
+            <span class="driver-meta-pill">Fare: <strong><?php echo ridesync_format_money($trip['fare']); ?></strong></span>
+            <span class="driver-meta-pill"><?php echo number_format((float) $trip['distance_km'], 1); ?> km</span>
+            <span class="driver-meta-pill"><?php echo htmlspecialchars($trip['time_label']); ?></span>
+        </div>
+
+        <div class="driver-trip-actions-row">
+            <a href="<?php echo htmlspecialchars($mapsUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+                Navigate (Maps)
+            </a>
+
+            <?php if ($isCommunity): ?>
+                <?php if ($liveStatus === 'driver_assigned'): ?>
+                    <form action="/ridesync/actions/driver_account_action.php" method="POST">
+                        <input type="hidden" name="csrf_token" value="<?php echo $escapedCsrf; ?>">
+                        <input type="hidden" name="action_type" value="update_community_ride_status">
+                        <input type="hidden" name="ride_id" value="<?php echo $tripId; ?>">
+                        <input type="hidden" name="next_status" value="arriving">
+                        <input type="hidden" name="return_to" value="<?php echo $escapedReturn; ?>">
+                        <button type="submit" class="btn btn-secondary">Mark Arriving</button>
+                    </form>
+                <?php endif; ?>
+
+                <?php if (in_array($liveStatus, ['driver_assigned', 'arriving'], true)): ?>
+                    <form action="/ridesync/actions/driver_account_action.php" method="POST">
+                        <input type="hidden" name="csrf_token" value="<?php echo $escapedCsrf; ?>">
+                        <input type="hidden" name="action_type" value="update_community_ride_status">
+                        <input type="hidden" name="ride_id" value="<?php echo $tripId; ?>">
+                        <input type="hidden" name="next_status" value="active">
+                        <input type="hidden" name="return_to" value="<?php echo $escapedReturn; ?>">
+                        <button type="submit" class="btn btn-primary">Start Trip</button>
+                    </form>
+                <?php endif; ?>
+
+                <form action="/ridesync/actions/driver_account_action.php" method="POST" data-confirm-message="Mark this community ride completed?">
+                    <input type="hidden" name="csrf_token" value="<?php echo $escapedCsrf; ?>">
+                    <input type="hidden" name="action_type" value="complete_community_ride">
+                    <input type="hidden" name="ride_id" value="<?php echo $tripId; ?>">
+                    <input type="hidden" name="return_to" value="<?php echo $escapedReturn; ?>">
+                    <button type="submit" class="btn btn-primary">Complete Trip</button>
+                </form>
+
+                <form action="/ridesync/actions/driver_account_action.php" method="POST" data-confirm-message="Are you sure you want to cancel this assigned ride?">
+                    <input type="hidden" name="csrf_token" value="<?php echo $escapedCsrf; ?>">
+                    <input type="hidden" name="action_type" value="cancel_community_ride">
+                    <input type="hidden" name="ride_id" value="<?php echo $tripId; ?>">
+                    <input type="hidden" name="return_to" value="<?php echo $escapedReturn; ?>">
+                    <button type="submit" class="btn btn-secondary">Cancel Ride</button>
+                </form>
+            <?php else: ?>
+                <form action="/ridesync/actions/driver_account_action.php" method="POST" data-confirm-message="Mark this direct trip completed?">
+                    <input type="hidden" name="csrf_token" value="<?php echo $escapedCsrf; ?>">
+                    <input type="hidden" name="action_type" value="complete_direct_request">
+                    <input type="hidden" name="request_id" value="<?php echo $tripId; ?>">
+                    <input type="hidden" name="return_to" value="<?php echo $escapedReturn; ?>">
+                    <button type="submit" class="btn btn-primary">Complete Trip</button>
+                </form>
+
+                <form action="/ridesync/actions/driver_account_action.php" method="POST" data-confirm-message="Are you sure you want to cancel this accepted trip?">
+                    <input type="hidden" name="csrf_token" value="<?php echo $escapedCsrf; ?>">
+                    <input type="hidden" name="action_type" value="cancel_direct_request">
+                    <input type="hidden" name="request_id" value="<?php echo $tripId; ?>">
+                    <input type="hidden" name="return_to" value="<?php echo $escapedReturn; ?>">
+                    <button type="submit" class="btn btn-secondary">Cancel Trip</button>
+                </form>
+            <?php endif; ?>
+
+            <form action="/ridesync/actions/sos_action.php" method="POST" data-confirm-message="Trigger Emergency SOS alert now? Your emergency contacts and admins will be notified.">
+                <input type="hidden" name="csrf_token" value="<?php echo $escapedCsrf; ?>">
+                <input type="hidden" name="action" value="trigger">
+                <?php if ($isCommunity): ?>
+                    <input type="hidden" name="ride_id" value="<?php echo $tripId; ?>">
+                <?php endif; ?>
+                <input type="hidden" name="return_to" value="<?php echo $escapedReturn; ?>">
+                <button type="submit" class="btn btn-danger driver-sos-btn">Emergency SOS</button>
+            </form>
+        </div>
+    </section>
+    <?php
+    return (string) ob_get_clean();
+}
 ?>

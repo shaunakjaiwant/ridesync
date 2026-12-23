@@ -26,9 +26,9 @@ if (isset($_SESSION['user_id'])) {
     <title>RideSync</title>
     <link rel="icon" type="image/png" href="/ridesync/logo-mark.png">
     <link rel="manifest" href="/ridesync/manifest.json">
-    <meta name="theme-color" content="#0d1117">
+    <meta name="theme-color" content="#f5f7fb">
     <link rel="apple-touch-icon" href="/ridesync/logo-mark.png">
-    <script>
+    <script nonce="<?php echo htmlspecialchars(ridesync_csp_nonce(), ENT_QUOTES, 'UTF-8'); ?>">
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('/ridesync/sw.js')

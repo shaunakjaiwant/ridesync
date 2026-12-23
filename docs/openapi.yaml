@@ -735,6 +735,132 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
+  /api/reverse_geocode.php:
+    get:
+      tags: [Location]
+      summary: Reverse geocode coordinates to a human-readable address.
+      description: >-
+        Accepts latitude and longitude query parameters and returns the nearest
+        address. Checks campus landmarks first, then queries Nominatim with a
+        24-hour server-side cache, and falls back to coordinate representation.
+        Rate-limited to 60 requests per 60 seconds per client IP.
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+            format: float
+            minimum: -90
+            maximum: 90
+          description: Latitude coordinate.
+        - name: lng
+          in: query
+          required: true
+          schema:
+            type: number
+            format: float
+            minimum: -180
+            maximum: 180
+          description: Longitude coordinate.
+      responses:
+        "200":
+          description: Address resolved successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, address, short_name, lat, lng, source]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+                  address:
+                    type: string
+                  short_name:
+                    type: string
+                  full_address:
+                    type: string
+                  lat:
+                    type: number
+                  lng:
+                    type: number
+                  source:
+                    type: string
+                    enum: [campus_landmark, cache, nominatim, coordinates]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/seed_verified_account.php:
+    get:
+      tags: [Admin, Development]
+      summary: Seed or upsert the canonical verified RideSync driver/rider account.
+      description: >-
+        Creates or updates the canonical demo driver account (ridesync@driver.com)
+        with verified documents and vehicle data. Intended for development/demo
+        seeding only. Requires a database connection; returns a JSON summary of
+        all upserted records and the driver's computed verification state.
+      responses:
+        "200":
+          description: Account seeded or updated successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, account, operations]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+                  account:
+                    type: object
+                    properties:
+                      email:
+                        type: string
+                      role_driver:
+                        type: boolean
+                      role_rider:
+                        type: boolean
+                      driver_id:
+                        type: integer
+                      is_verified:
+                        type: boolean
+                      onboarding_status:
+                        type: string
+                        nullable: true
+                      availability:
+                        type: object
+                        nullable: true
+                        additionalProperties: true
+                      vehicle:
+                        type: object
+                        nullable: true
+                        additionalProperties: true
+                      documents:
+                        type: array
+                        items:
+                          type: string
+                  operations:
+                    type: object
+                    additionalProperties: true
+        "200x":
+          description: Database connection failed (returned with 200 status and ok=false).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, error]
+                properties:
+                  ok:
+                    type: boolean
+                    const: false
+                  error:
+                    type: string
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
 components:
   securitySchemes:
     sessionCookie:

@@ -103,12 +103,12 @@ require_once __DIR__ . '/../includes/header.php';
 <?php else: ?>
 
     <?php if ($driverRequestCount > 0): ?>
-        <div class="matches-section-header" style="margin-top: 1.5rem; margin-bottom: 0.75rem;">
-            <h2 style="font-size: 1.25rem; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 0.5rem;">
-                <span class="badge badge-info" style="font-size: 0.78rem; padding: 3px 8px; border-radius: 6px;">Direct Driver</span>
+        <div class="matches-section-header">
+            <h2 class="matches-section-title">
+                <span class="badge badge-info">Direct Driver</span>
                 On-Demand Driver Requests (<?php echo $driverRequestCount; ?>)
             </h2>
-            <p class="text-muted" style="font-size: 0.88rem; color: #64748b; margin-top: 2px;">
+            <p class="matches-section-subtitle">
                 Direct requests sent to online verified campus drivers.
             </p>
         </div>
@@ -167,12 +167,12 @@ require_once __DIR__ . '/../includes/header.php';
 
     <?php if ($carpoolCount > 0): ?>
         <?php if ($driverRequestCount > 0): ?>
-            <div class="matches-section-header" style="margin-top: 1.5rem; margin-bottom: 0.75rem;">
-                <h2 style="font-size: 1.25rem; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 0.5rem;">
-                    <span class="badge badge-primary" style="font-size: 0.78rem; padding: 3px 8px; border-radius: 6px;">Carpool</span>
+            <div class="matches-section-header">
+                <h2 class="matches-section-title">
+                    <span class="badge badge-primary">Carpool</span>
                     Community Ride Join Requests (<?php echo $carpoolCount; ?>)
                 </h2>
-                <p class="text-muted" style="font-size: 0.88rem; color: #64748b; margin-top: 2px;">
+                <p class="matches-section-subtitle">
                     Requests to join carpool trips posted by students and campus members.
                 </p>
             </div>

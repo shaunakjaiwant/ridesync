@@ -10,11 +10,11 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../config/bootstrap.php';
 
-$host = ridesync_env('RIDESYNC_DB_HOST', 'ridesync-db-ridesync-db.k.aivencloud.com');
-$port = (int) ridesync_env('RIDESYNC_DB_PORT', 26498);
-$user = ridesync_env('RIDESYNC_DB_USER', 'avnadmin');
+$host = ridesync_env('RIDESYNC_DB_HOST', '');
+$port = (int) ridesync_env('RIDESYNC_DB_PORT', 4000);
+$user = ridesync_env('RIDESYNC_DB_USER', '');
 $pass = (string) ridesync_env('RIDESYNC_DB_PASSWORD', '');
-$db   = ridesync_env('RIDESYNC_DB_NAME', 'defaultdb');
+$db   = ridesync_env('RIDESYNC_DB_NAME', 'ridesync_db');
 $caPath = realpath(__DIR__ . '/../ca.pem');
 $sqlFile = realpath(__DIR__ . '/../storage/exports/ridesync_cloud_import.sql');
 
@@ -55,10 +55,8 @@ if (empty($pass)) {
 
 $conn = mysqli_init();
 mysqli_options($conn, MYSQLI_OPT_CONNECT_TIMEOUT, 15);
-if ($caPath && file_exists($caPath)) {
-    mysqli_options($conn, MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, false);
-    mysqli_ssl_set($conn, NULL, NULL, $caPath, NULL, NULL);
-}
+mysqli_options($conn, MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, false);
+mysqli_ssl_set($conn, NULL, NULL, NULL, NULL, NULL);
 
 echo "\n[1/3] Connecting to cloud database over SSL...\n";
 $connected = @mysqli_real_connect($conn, $host, $user, $pass, $db, $port, NULL, MYSQLI_CLIENT_SSL);

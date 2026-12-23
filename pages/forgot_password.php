@@ -107,7 +107,7 @@ require_once __DIR__ . '/../includes/public_header.php';
                 <span id="resend-timer-text" style="display: none; font-size: 0.88rem; color: #64748b; margin-left: 0.5rem;"></span>
             </form>
 
-            <script>
+            <script nonce="<?php echo htmlspecialchars(ridesync_csp_nonce(), ENT_QUOTES, 'UTF-8'); ?>">
                 document.addEventListener('DOMContentLoaded', function() {
                     const digitInputs = Array.from(document.querySelectorAll('.otp-digit-input'));
                     const hiddenOtp = document.getElementById('otp');
