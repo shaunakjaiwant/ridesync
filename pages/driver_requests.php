@@ -110,7 +110,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
                     <?php endif; ?>
                     <p>Estimated fare: <strong><?php echo formatCost($request['estimated_fare']); ?></strong></p>
                     <?php if (!empty($request['route_distance_km']) && !empty($request['fare_rate_per_km'])): ?>
-                        <p><?php echo number_format((float) $request['route_distance_km'], 1); ?> km &times; <?php echo formatFareRate($request['fare_rate_per_km']); ?>/km</p>
+                        <p><?php echo number_format((float) $request['route_distance_km'], 2); ?> km &times; <?php echo formatFareRate($request['fare_rate_per_km']); ?>/km</p>
                     <?php endif; ?>
                     <p>Requested <?php echo date('g:i A', strtotime($request['requested_at'])); ?></p>
                     <div class="driver-request-actions">
@@ -156,7 +156,7 @@ require_once __DIR__ . '/../includes/driver_header.php';
                     <?php endif; ?>
                     <p>Estimated fare: <strong><?php echo formatCost($request['estimated_fare']); ?></strong></p>
                     <?php if (!empty($request['route_distance_km']) && !empty($request['fare_rate_per_km'])): ?>
-                        <p><?php echo number_format((float) $request['route_distance_km'], 1); ?> km &times; <?php echo formatFareRate($request['fare_rate_per_km']); ?>/km</p>
+                        <p><?php echo number_format((float) $request['route_distance_km'], 2); ?> km &times; <?php echo formatFareRate($request['fare_rate_per_km']); ?>/km</p>
                     <?php endif; ?>
                     <p>Accepted <?php echo !empty($request['responded_at']) ? date('g:i A', strtotime($request['responded_at'])) : date('g:i A', strtotime($request['requested_at'])); ?></p>
                     <div class="driver-request-actions">

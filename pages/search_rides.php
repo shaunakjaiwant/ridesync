@@ -334,7 +334,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="hybrid-pricing-note">
                     <span>Distance synced</span>
-                    <strong><?php echo number_format($driverFareBreakdown['direct_distance_km'], 1); ?> km &times; <?php echo formatFareRate(); ?>/km</strong>
+                    <strong><?php echo number_format($driverFareBreakdown['direct_distance_km'], 2); ?> km &times; <?php echo formatFareRate(); ?>/km</strong>
                     <span>Same estimate is sent to the driver request.</span>
                 </div>
 
@@ -425,7 +425,7 @@ require_once __DIR__ . '/../includes/header.php';
                             <strong><?php echo formatCost($quickFare['final_fare']); ?></strong>
                         </div>
                         <p>
-                            <?php echo number_format($quickFare['direct_distance_km'], 1); ?> km &times; <?php echo formatFareRate(); ?>/km
+                            <?php echo number_format($quickFare['direct_distance_km'], 2); ?> km &times; <?php echo formatFareRate(); ?>/km
                             &middot; <?php echo (int) $quickFare['overlap_percent']; ?>% route overlap
                             &middot; saves <?php echo (int) $quickFare['savings_percent']; ?>%
                         </p>

@@ -359,28 +359,34 @@ function initFareSliders() {
             return Math.round(value * 10) / 10;
         }
 
+        function round2(value) {
+            return Math.round(value * 100) / 100;
+        }
+
+        function ceilRupee(value) {
+            return Math.ceil(Number(Number(value).toFixed(6)));
+        }
+
         function syncedFareEstimate(riders) {
             if (!isFinite(distance) || distance <= 0 || !isFinite(rate) || rate <= 0) {
                 return null;
             }
 
-            var directDistance = round1(Math.max(0.1, Math.min(1000, distance)));
-            var detourKm = riders > 1
-                ? round1(Math.min(5.8, Math.max(0.4, ((seed % 24) / 10) + ((riders - 1) * 0.45))))
-                : 0;
-            var overlapRatio = riders > 1 ? Math.min(0.88, 0.42 + (riders * 0.09)) : 0;
-            var sharedDistance = round1(directDistance * overlapRatio);
-            var personalDistance = round1(Math.max(0, directDistance - sharedDistance));
+            var directDistance = round2(Math.max(0.1, Math.min(1000, distance)));
+            var detourKm = 0;
+            if (riders > 1) {
+                var rawDetourKm = ((seed % 24) / 10) + ((riders - 1) * 0.45);
+                var maxProportionalDetour = Math.max(0.1, round1(directDistance * 0.25));
+                detourKm = round1(Math.min(5.8, Math.min(maxProportionalDetour, Math.max(0.4, rawDetourKm))));
+            }
             var timeAddedMinutes = riders > 1
                 ? Math.ceil((detourKm / 18) * 60 + Math.max(0, riders - 1) * 2)
                 : 0;
-            var baseRouteFare = Math.ceil(directDistance * rate);
+            var baseRouteFare = Math.max(1, ceilRupee(directDistance * rate));
             var detourTotalCost = detourKm * rate;
             var timeTotalCost = timeAddedMinutes * timeRate;
-            var baseShare = Math.ceil(baseRouteFare / riders);
-            var detourCharge = Math.ceil(riders > 1 ? detourTotalCost / riders : 0);
-            var timeAdjustment = Math.ceil(riders > 1 ? timeTotalCost / riders : 0);
-            var estimate = Math.max(1, baseShare + detourCharge + timeAdjustment);
+            var totalRideCost = ceilRupee(baseRouteFare + detourTotalCost + timeTotalCost);
+            var estimate = Math.max(1, ceilRupee(totalRideCost / riders));
 
             return {
                 estimate: estimate,

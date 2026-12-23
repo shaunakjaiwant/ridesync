@@ -53,6 +53,10 @@ function ridesync_haversine_distance($lat1, $lon1, $lat2, $lon2): float {
     return round($c * 6371, 2); // Earth radius 6371 km
 }
 
+function ridesync_ceil_rupee($amount) {
+    return (int) ceil(round((float) $amount, 6));
+}
+
 function ridesync_normalize_distance_km($distanceKm, $fallbackKm = 1) {
     if (!is_numeric($distanceKm) || (float) $distanceKm <= 0) {
         $distanceKm = $fallbackKm;
@@ -62,7 +66,7 @@ function ridesync_normalize_distance_km($distanceKm, $fallbackKm = 1) {
 }
 
 function ridesync_estimate_total_ride_fare($distanceKm) {
-    return (int) ceil(ridesync_normalize_distance_km($distanceKm) * ridesync_fare_rate_per_km());
+    return (int) max(1, ridesync_ceil_rupee(ridesync_normalize_distance_km($distanceKm) * ridesync_fare_rate_per_km()));
 }
 
 function ridesync_fare_preview_label($distanceKm) {
@@ -72,15 +76,17 @@ function ridesync_fare_preview_label($distanceKm) {
 
 function calculateCostSplit($totalRiders, $baseFare = 0, $distanceKm = 0, $ratePerKm = null) {
     $totalRiders = max(1, (int) $totalRiders);
-    $ratePerKm = $ratePerKm === null ? ridesync_fare_rate_per_km() : (float) $ratePerKm;
-    $totalCost = ($distanceKm > 0) ? ($baseFare + ($distanceKm * $ratePerKm)) : $baseFare;
-    $costPerPerson = ceil($totalCost / $totalRiders);
+    $baseFare = max(0.0, (float) $baseFare);
+    $distanceKm = max(0.0, (float) $distanceKm);
+    $ratePerKm = $ratePerKm === null ? ridesync_fare_rate_per_km() : max(0.0, (float) $ratePerKm);
+    $totalCost = round(($distanceKm > 0) ? ($baseFare + ($distanceKm * $ratePerKm)) : $baseFare, 2);
+    $costPerPerson = (float) ridesync_ceil_rupee($totalCost / $totalRiders);
 
     return [
         'total_cost' => (float) $totalCost,
         'total_riders' => $totalRiders,
         'cost_per_person' => (float) $costPerPerson,
-        'savings' => (float) max(0, $totalCost - $costPerPerson)
+        'savings' => (float) max(0, round($totalCost - $costPerPerson, 2))
     ];
 }
 
@@ -92,16 +98,21 @@ function calculateDynamicFareBreakdown($origin, $destination, $participantCount 
 
     $routeDistanceKm = is_numeric($routeDistanceKm) ? (float) $routeDistanceKm : 0;
     $directDistance = $routeDistanceKm > 0
-        ? round(ridesync_normalize_distance_km($routeDistanceKm), 1)
+        ? ridesync_normalize_distance_km($routeDistanceKm)
         : ridesync_estimate_route_distance($origin, $destination);
 
-    $detourKm = $participantCount > 1
-        ? round(min(5.8, max(0.4, (($seed % 24) / 10) + (($participantCount - 1) * 0.45))), 1)
-        : 0.0;
-    $chargedDistance = round($directDistance + $detourKm, 1);
+    if ($participantCount > 1) {
+        $rawDetourKm = (($seed % 24) / 10) + (($participantCount - 1) * 0.45);
+        $maxProportionalDetour = max(0.1, round($directDistance * 0.25, 1));
+        $detourKm = round(min(5.8, min($maxProportionalDetour, max(0.4, $rawDetourKm))), 1);
+    } else {
+        $detourKm = 0.0;
+    }
+
+    $chargedDistance = round($directDistance + $detourKm, 2);
     $overlapRatio = $participantCount > 1 ? min(0.88, 0.42 + ($participantCount * 0.09)) : 0;
-    $sharedDistance = round($directDistance * $overlapRatio, 1);
-    $personalDistance = round(max(0, $directDistance - $sharedDistance), 1);
+    $sharedDistance = round($directDistance * $overlapRatio, 2);
+    $personalDistance = round(max(0, $directDistance - $sharedDistance), 2);
     $overlapPercent = $participantCount > 1 ? (int) min(92, max(0, round(($sharedDistance / max(0.1, $directDistance)) * 100))) : 0;
 
     $timeAddedMinutes = $participantCount > 1
@@ -110,15 +121,15 @@ function calculateDynamicFareBreakdown($origin, $destination, $participantCount 
 
     $soloCost = ridesync_estimate_total_ride_fare($directDistance);
     $baseRouteFare = $soloCost;
-    $fairBaseSplit = (int) ceil($baseRouteFare / $participantCount);
+    $fairBaseSplit = ridesync_ceil_rupee($baseRouteFare / $participantCount);
     $personalCost = (float) ($personalDistance * $ratePerKm);
     $sharedCostShare = $participantCount > 1 ? (float) (($sharedDistance * $ratePerKm) / $participantCount) : 0;
     $detourTotalCost = (float) ($detourKm * $ratePerKm);
     $timeTotalCost = (float) ($timeAddedMinutes * $timeRate);
-    $detourCharge = (int) ceil($participantCount > 1 ? $detourTotalCost / $participantCount : 0);
-    $timeAdjustment = (int) ceil($participantCount > 1 ? $timeTotalCost / $participantCount : 0);
-    $totalRideCost = (int) ceil($baseRouteFare + $detourTotalCost + $timeTotalCost);
-    $finalFare = (int) max(1, $fairBaseSplit + $detourCharge + $timeAdjustment);
+    $totalRideCost = ridesync_ceil_rupee($baseRouteFare + $detourTotalCost + $timeTotalCost);
+    $finalFare = (int) max(1, ridesync_ceil_rupee($totalRideCost / $participantCount));
+    $detourCharge = $participantCount > 1 ? (int) round($detourTotalCost / $participantCount) : 0;
+    $timeAdjustment = $participantCount > 1 ? max(0, $finalFare - $fairBaseSplit - $detourCharge) : 0;
     $allocatedTotal = (int) ($finalFare * $participantCount);
     $roundingAdjustment = $allocatedTotal - $totalRideCost;
     $savingsAmount = max(0, $soloCost - $finalFare);
@@ -143,10 +154,10 @@ function calculateDynamicFareBreakdown($origin, $destination, $participantCount 
         'base_route_fare' => $baseRouteFare,
         'total_ride_cost' => $totalRideCost,
         'fair_base_split' => $fairBaseSplit,
-        'personal_cost' => (int) ceil($personalCost),
-        'shared_cost_share' => (int) ceil($sharedCostShare),
-        'detour_total_cost' => (int) ceil($detourTotalCost),
-        'time_total_cost' => (int) ceil($timeTotalCost),
+        'personal_cost' => ridesync_ceil_rupee($personalCost),
+        'shared_cost_share' => ridesync_ceil_rupee($sharedCostShare),
+        'detour_total_cost' => ridesync_ceil_rupee($detourTotalCost),
+        'time_total_cost' => ridesync_ceil_rupee($timeTotalCost),
         'shared_distance_savings' => $sharedDistanceSavings,
         'detour_charge' => $detourCharge,
         'time_adjustment' => $timeAdjustment,

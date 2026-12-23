@@ -437,7 +437,7 @@ $posterTrust = $userTrustSummaries[(int) $ride['user_id']] ?? ridesync_default_u
         <div class="fare-explainer-grid">
             <details open>
                 <summary>Distance based calculation</summary>
-                <p><?php echo number_format($fareBreakdown['direct_distance_km'], 1); ?> km route &times; <?php echo formatFareRate(); ?>/km = <?php echo formatCost($fareBreakdown['base_route_fare']); ?> base ride value. Of that, <?php echo number_format($fareBreakdown['shared_distance_km'], 1); ?> km is shared and <?php echo number_format($fareBreakdown['personal_distance_km'], 1); ?> km is personal.</p>
+                <p><?php echo number_format($fareBreakdown['direct_distance_km'], 2); ?> km route &times; <?php echo formatFareRate(); ?>/km = <?php echo formatCost($fareBreakdown['base_route_fare']); ?> base ride value. Of that, <?php echo number_format($fareBreakdown['shared_distance_km'], 2); ?> km is shared and <?php echo number_format($fareBreakdown['personal_distance_km'], 2); ?> km is personal.</p>
             </details>
             <details>
                 <summary>Detour and time adjustment</summary>

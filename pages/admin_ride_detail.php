@@ -134,9 +134,15 @@ foreach ($matches as $match) {
     }
 }
 
-$fareEstimate = ridesync_estimate_total_ride_fare((float) ($ride['route_distance_km'] ?? 0));
 $fareParticipants = max(1, $acceptedCount + 1);
-$farePerPassenger = $fareEstimate > 0 ? $fareEstimate / $fareParticipants : 0;
+$adminFareBreakdown = calculateDynamicFareBreakdown(
+    $ride['origin'] ?? '',
+    $ride['destination'] ?? '',
+    $fareParticipants,
+    $ride['route_distance_km'] ?? null
+);
+$fareEstimate = $adminFareBreakdown['total_ride_cost'];
+$farePerPassenger = $adminFareBreakdown['final_fare'];
 $adminNotes = ridesync_admin_fetch_notes($conn, 'ride', $rideId, 8);
 $adminNotesReady = ridesync_admin_notes_schema_ready($conn);
 $rideHealth = ridesync_admin_record_health_score($conn, 'ride', $rideId, [

@@ -596,9 +596,22 @@
         }).format(Math.max(0, value));
     }
 
+    function ceilRupee(value) {
+        return Math.ceil(Number(Number(value).toFixed(6)));
+    }
+
+    function normalizeDistanceKm(distanceKm) {
+        var numeric = Number(distanceKm);
+        if (!isFinite(numeric) || numeric <= 0) {
+            numeric = 1;
+        }
+        return Math.round(Math.max(0.1, Math.min(1000, numeric)) * 100) / 100;
+    }
+
     function farePreviewLabel(distanceKm) {
-        var distance = Math.max(0.1, Number(distanceKm) || 0);
-        return formatINR(distance * FARE_RATE_PER_KM) + ' ride fare @ ' + formatRate(FARE_RATE_PER_KM) + '/km';
+        var distance = normalizeDistanceKm(distanceKm);
+        var fare = Math.max(1, ceilRupee(distance * FARE_RATE_PER_KM));
+        return formatINR(fare) + ' ride fare @ ' + formatRate(FARE_RATE_PER_KM) + '/km';
     }
 
     function compactRouteGeometry(latlngs) {

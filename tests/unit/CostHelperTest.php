@@ -38,5 +38,78 @@ class CostHelperTest extends TestCase {
         $this->assertSame(128.0, $result['cost_per_person']);
         $this->assertSame(128.0, $result['savings']); // 256 - 128
     }
+
+    public function testCalculateCostSplitGuardsNegativeInputsAndFloatDrift(): void {
+        $result = calculateCostSplit(2, -50, -10, -25.6);
+        $this->assertSame(0.0, $result['total_cost']);
+        $this->assertSame(0.0, $result['cost_per_person']);
+        $this->assertSame(0.0, $result['savings']);
+
+        // Exact integer result should not round up due to IEEE-754 float drift
+        $this->assertSame(256, ridesync_ceil_rupee(10.0 * 25.6));
+        $this->assertSame(128, ridesync_ceil_rupee(5.0 * 25.6));
+        $this->assertSame(64, ridesync_ceil_rupee(2.5 * 25.6));
+        $this->assertSame(257, ridesync_ceil_rupee(10.01 * 25.6));
+    }
+
+    public function testFareConsistencyAcrossHelpers(): void {
+        $distances = [0.1, 0.5, 1.0, 1.25, 2.5, 5.0, 10.0, 10.01, 10.04, 15.73, 42.38, 120.55];
+
+        foreach ($distances as $d) {
+            $totalFare = ridesync_estimate_total_ride_fare($d);
+            $soloBreakdown = calculateDynamicFareBreakdown('SDMIT', 'Ujire', 1, $d);
+
+            $this->assertSame(
+                ridesync_normalize_distance_km($d),
+                $soloBreakdown['direct_distance_km'],
+                "Direct distance mismatch for {$d} km"
+            );
+            $this->assertSame(
+                $totalFare,
+                $soloBreakdown['solo_cost'],
+                "Solo cost mismatch for {$d} km"
+            );
+            $this->assertSame(
+                $totalFare,
+                $soloBreakdown['final_fare'],
+                "Solo final fare mismatch for {$d} km"
+            );
+        }
+    }
+
+    public function testSharedFareNeverExceedsSoloAndNoTripleCeilOvercharge(): void {
+        $distances = [0.5, 1.0, 1.5, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0];
+        $routes = [
+            ['SDMIT', 'Ujire'],
+            ['Mangaluru', 'Surathkal'],
+            ['Belthangady', 'Moodabidri'],
+        ];
+
+        foreach ($routes as [$origin, $destination]) {
+            foreach ($distances as $d) {
+                $solo = calculateDynamicFareBreakdown($origin, $destination, 1, $d);
+                for ($participants = 2; $participants <= 6; $participants++) {
+                    $shared = calculateDynamicFareBreakdown($origin, $destination, $participants, $d);
+
+                    $this->assertLessThanOrEqual(
+                        $solo['final_fare'],
+                        $shared['final_fare'],
+                        "Shared fare ({$shared['final_fare']}) exceeded solo ({$solo['final_fare']}) for {$origin}->{$destination} {$d}km n={$participants}"
+                    );
+                    $this->assertSame(0, $shared['extra_vs_solo']);
+                    $this->assertGreaterThanOrEqual(0, $shared['rounding_adjustment']);
+                    $this->assertLessThan(
+                        $participants,
+                        $shared['rounding_adjustment'],
+                        "Rounding adjustment ({$shared['rounding_adjustment']}) too large for n={$participants}"
+                    );
+                    $this->assertSame(
+                        $shared['final_fare'] * $participants,
+                        $shared['allocated_total']
+                    );
+                }
+            }
+        }
+    }
 }
 
